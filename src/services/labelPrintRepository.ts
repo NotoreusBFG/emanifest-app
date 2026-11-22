@@ -262,21 +262,20 @@ export async function createLabelPrintsForManifestLine(
   return { success: true, labelPrints: (data ?? []).map(mapRow) };
 }
 
-/** Public lookup by id -- no user_id filter, since this backs the
- * QR-code destination page anyone can scan (see the table's RLS policy).
- * Never select user_id here even though RLS itself doesn't hide columns. */
+/** Public lookup by id, for the QR-code destination page anyone can scan.
+ * Goes through the get_label_by_id RPC (2026112102): the table itself is no
+ * longer readable signed out, so the whole table can't be listed. The RPC
+ * returns one row and never user_id. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function getLabelPrint(supabase: SupabaseClient, id: string): Promise<LabelPrint | null> {
-  const { data, error } = await supabase
-    .from("label_prints")
-    .select(
-      "id, waste_profile_id, mm_profile_number, profile_name, proper_shipping_name, waste_description, dot_hazardous, is_rcra_waste, hazard_class, packing_group, id_number_code, federal_waste_code, physical_state, is_ignitable, is_corrosive, is_reactive, is_toxic, disposal_facility_name, disposal_facility_epa_id, disposal_facility_profile_number, generator_name, generator_address, generator_epa_id, manifest_tracking_number, line_reference, accumulation_start_date, created_at"
-    )
-    .eq("id", id)
-    .maybeSingle();
+  if (!UUID_RE.test(id)) return null;
+  const { data, error } = await supabase.rpc("get_label_by_id", { p_id: id });
 
   if (error) {
     console.error("getLabelPrint failed:", describePostgrestError(error));
     return null;
   }
-  return data ? mapRow(data) : null;
+  const row = Array.isArray(data) ? data[0] : data;
+  return row ? mapRow(row) : null;
 }

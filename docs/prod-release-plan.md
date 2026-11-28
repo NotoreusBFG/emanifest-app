@@ -2,11 +2,29 @@
 
 Written 2026-10-13. **Living document**: re-evaluate before any release step (see "Re-evaluation protocol").
 
-## Baseline (what this plan was written against)
+## Current state (checked 2026-11-28): Phase 1 done, Phase 2 not started
+
+This section and the sections below it that are dated 2026-11-28 override the 2026-10-13 baseline.
 
 | Item | Value |
 |---|---|
-| `origin/main` tip | `cba8cb8` (serving production now: `emanifest-gmyhtc1bb`) |
+| `origin/main` tip | `e481514`, serving production: `emanifest-jzhf09gqt` |
+| `origin/dev` tip | `697d53f` (92 commits not on `main`; `main` has 7 commit IDs not on `dev`) |
+| Prod DB | Latest migration `2026112102`; `db push --dry-run --include-all` reports up to date |
+| Phase 1 | Schema applied 2026-11-23 (effects recorded in the 10:55 watch report) |
+| Phase 1 checks (2026-11-28) | 0 mutable search_path; 42 definer functions callable by anon; anon cannot run `is_admin_caller()`; signed-out `label_prints` list returns `[]`; 4 new flags `enabled=false`; home and `/login` return 200 |
+| 24h watch | 2026-11-24 report: no RED, no ManifestMate server errors. Its `db` and `rls` checks failed to run |
+| Phase 1 smoke tests | **Open.** No record they were done (Phase 1 step 4 below, plus the signed-out links) |
+| Backups | Daily physical, newest 2026-11-28 05:38 UTC; PITR off |
+| Trial merge | `main` + `dev`, conflicts resolved as in Phase 2 step 1: `npm run build` passes, lint 0 errors / 5 warnings. The header version in the saved resolution was lowered after that build; rebuild on the release branch |
+
+**Gate to Phase 2:** smoke tests pass, then Matt's explicit go-ahead.
+
+## Baseline (what this plan was written against, 2026-10-13)
+
+| Item | Value |
+|---|---|
+| `origin/main` tip | `cba8cb8` (serving production at the time: `emanifest-gmyhtc1bb`) |
 | `origin/dev` tip | `9e8dfaa` |
 | `dev` commits not on `main` | 76 (2026-08-31 → 2026-10-05) |
 | `main` commits not on `dev` | 3 (security headers x2, news log) |
@@ -61,13 +79,15 @@ Reasons:
 
 1. **Backup:** confirm Supabase prod has PITR or take a manual backup; note the restore point. *(Not verified: no
    dashboard access from here.)*
-2. **Resolve the `next.config.ts` conflict** on a merge branch (`release/dev-to-main`), not on `main`. Keep CSP report-only; keep
-   `connect-src` = union of both sides; keep the higher `SECURITY_HEADERS_VERSION` and run
-   `riverlock/tools/check-security-headers.sh` (drift guard named in the file).
-3. **Build the merge branch:** `npm ci && npm run build && npm run lint`. *(Not run yet.)*
-4. **Env vars:** production lacks `AI_GATEWAY_API_KEY` (only in local `.env.local`). Needed only for the two AI wizards
-   (`src/lib/ai/wizardExtraction.ts`). Add it to Vercel *production* before enabling those flags, not before deploy.
-   Everything else dev code references is already set.
+2. **Resolve the merge conflicts** on a merge branch (`release/dev-to-main`), not on `main`. See Phase 2 step 1.
+3. **Build the merge branch:** `npm ci && npm run build && npm run lint`. (Passed on a trial merge 2026-11-28; repeat on
+   the real branch.)
+4. **Env vars** (checked 2026-11-28, Vercel production):
+   - `CRON_SECRET` and `SUPABASE_SERVICE_ROLE_KEY` are missing. `vercel.json` on `dev` schedules
+     `/api/cron/exception-reports` daily at 13:00 UTC; without both, it returns 503. Add them before the merge to turn on
+     Exception Report reminder emails, or accept the daily 503 until then.
+   - `AI_GATEWAY_API_KEY` is missing. Needed only for the two AI wizards (`src/lib/ai/wizardExtraction.ts`); add it before
+     enabling those flags.
 5. **Careful: Vercel Preview shares the prod DB.** `NEXT_PUBLIC_SUPABASE_URL` is set for both Production and Preview on
    `emanifest-app`. A preview of the merge branch hits **production data**. Do not click through destructive flows on it; or
    scope a preview-only env to the sandbox first.
@@ -80,6 +100,9 @@ Reasons:
    ordering). Dry-run must still list exactly the expected set.
 
 ## Phase 1: Schema only (prod keeps serving `main`)
+
+**Applied 2026-11-23.** Steps 1-3 are history. Step 4 (smoke tests) is still open; include the signed-out links: driver
+sign, generator sign, waste-line edit, `/register-transporter`, unsubscribe, `/login` and sign-up.
 
 Goal: bring the prod DB to dev's schema while production still runs the known-good `main` build.
 
@@ -99,8 +122,13 @@ against the new schema, rolling forward is the answer. Worst case, restore from 
 
 ## Phase 2: Code release (`dev` → `main`)
 
-1. Merge on `release/dev-to-main` (conflict resolved per Pre-flight), PR into `main`, review the PR diff once more against
-   the "Existing-behaviour changes" list above.
+1. Merge on `release/dev-to-main`, PR into `main`, review the PR diff once more against the "Existing-behaviour changes"
+   list above. Two conflicts as of 2026-11-28:
+   - `next.config.ts`: keep CSP report-only; `connect-src` = union of both sides (Supabase, both RCRAInfo hosts, Vercel
+     Blob). Keep `main`'s `SECURITY_HEADERS_VERSION` `2026-09-25.1`, which matches both CRMs (`dev`'s higher `2026-10-05.1`
+     fails `riverlock/tools/check-security-headers.sh`). Run that script after resolving.
+   - `src/app/dashboard/page.tsx`: take `dev`'s side (`exceptionAlerts` built from `allManifests`, so the site filter does
+     not hide exception alerts).
 2. Re-run `scripts/release-drift-check.sh`; if dev moved, update this plan first. Re-run Phase 1 steps 1 and 3 if new
    migrations appeared (they ship in a mini Phase 1 *before* this merge).
 3. Merge to `main`. Vercel builds production. Confirm via API that the new production deployment's `githubCommitRef` is `main`
@@ -113,7 +141,9 @@ against the new schema, rolling forward is the answer. Worst case, restore from 
    - anonymous: `/login`, signup, `/scan` and the waste-line-edit link page load
 5. Watch 24-48h: prod-admin report, Vercel runtime errors, Supabase logs.
 
-Rollback for Phase 2: Vercel → Deployments → promote `emanifest-gmyhtc1bb` (proven on 2026-10-12/13). Schema stays (safe).
+Rollback for Phase 2: Vercel → Deployments → promote `emanifest-jzhf09gqt` (production as of 2026-11-28; includes the
+2026-11-09 sign-link security fix). Do **not** roll back to the older `emanifest-gmyhtc1bb`. Re-check the current
+deployment right before merging. Schema stays.
 Note that after rollback, `main` must be reverted or the next push redeploys the bad build.
 
 ## Phase 3: Feature exposure (per flag, per account; no deploy needed)
@@ -134,10 +164,8 @@ Flag off = instant rollback for any of these.
 
 ## Not yet verified (be honest at release time)
 
-- Build and lint of `dev` / the merge branch. No automated test suite exists (CLAUDE.md).
-- Prod PITR/backup status.
-- Old-code-against-new-schema behaviour (only reasoned from the migrations; Phase 1 step 4 is the real test).
-- Full read of all 32 migrations (pattern scan only).
+- Build and lint of the real release branch (only a trial merge so far). No automated test suite exists (CLAUDE.md).
+- Old-code-against-new-schema behaviour on signed-in and token-link pages (Phase 1 step 4 is the real test).
 - Any behaviour of authenticated pages (this review was code + schema + unauthenticated probes).
 
 ## Re-evaluation protocol
@@ -156,7 +184,7 @@ Then decide, and record it in the log below:
   (expand → deploy → contract). Update the "32" counts and baseline shas at the top.
 - **New unguarded behaviour change** (middleware, auth, existing pages) → add to the smoke-test list.
 - **New env var** → add to Pre-flight step 4.
-- **Conflicts beyond `next.config.ts`** → resolve on the release branch before Phase 2.
+- **Conflicts beyond the two in Phase 2 step 1** → resolve on the release branch before Phase 2.
 
 ## Re-evaluation log
 
@@ -164,3 +192,4 @@ Then decide, and record it in the log below:
 |---|---|---|---|---|
 | 2026-10-13 | `9e8dfaa` | `cba8cb8` | 32 | Initial plan. Prod DB == `main` files; dry-run lists the 32. |
 | 2026-10-13 | `fe00667` | `cba8cb8` | 32 | Plan commit only (docs + script); drift baseline moved to `fe00667`. Weekly check installed: cron Mon 08:00, output `~/prod-ops/reports/emanifest-drift-latest.txt`. |
+| 2026-11-28 | `697d53f` | `e481514` | 0 pending | Phase 1 applied 11-23. Pre-flight: second conflict (`dashboard/page.tsx`), header version, cron env vars, new rollback target. Trial merge builds. Smoke tests open. |

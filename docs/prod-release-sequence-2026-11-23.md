@@ -1,10 +1,15 @@
 # Prod migration sequence: security hardening + label_prints (prepared 2026-11-23)
 
-Addendum to `docs/prod-release-plan.md` (the living dev→main plan). **Nothing here has been run against production.**
+Addendum to `docs/prod-release-plan.md` (the living dev→main plan).
+
+> **Status 2026-11-28: Phase 1 (schema) was applied to production on 2026-11-23. Do not push again.** Smoke tests
+> (Phase 1 step 5) and Phase 2 are open; the current state is at the top of `prod-release-plan.md`. Everything below is
+> the record as written before the push.
+
 Prod = `kbevffgffynemttuqcfh`. Sandbox = `fjyqhbnmfhlryehmeiyb` (CLI is linked to Sandbox; keep it that way, pass
 `--project-ref` for read-only prod queries).
 
-## Where things stand (checked 2026-11-23)
+## Where things stood before the push (checked 2026-11-23)
 
 | | Production | Sandbox |
 |---|---|---|

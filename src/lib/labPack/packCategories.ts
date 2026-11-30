@@ -1,18 +1,15 @@
 /**
- * Extensible table of real-world lab-pack category conventions, provided
- * incrementally by the client (South Lake Environmental) as industry
- * packing-protocol knowledge, distinct from the CFR-derived compliance
+ * Extensible table of real-world lab-pack category conventions (industry
+ * packing-protocol knowledge), distinct from the CFR-derived compliance
  * screens in complianceCheck.ts. Each entry is a named category a
  * non-RCRA (or, for hardSegregate categories, ANY) item can belong to,
  * with a join rule the segregation step (packingRules.ts's
  * groupIntoDrums) applies when deciding whether an item can share an
  * existing drum or must start/join a category-specific one.
  *
- * Canonical source: docs/pack-categories.json (kept in sync by hand --
- * this file is the typed TS consumer, that JSON is the portable copy
- * shared with the lab-pack-segregation Claude Code skill). Add new rows
- * as the client shares more categories -- do not invent categories not
- * explicitly given.
+ * This file is the app's own copy, maintained separately from the private
+ * lab-pack-segregation skill. Add new rows only for categories explicitly
+ * provided -- do not invent them.
  */
 
 export type PackCategoryKey =

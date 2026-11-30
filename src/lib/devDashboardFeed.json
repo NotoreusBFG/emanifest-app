@@ -6,6 +6,12 @@
     "kind": "federal-register",
     "title": "Proposed rule: RCRA Permitting Technical Updates (comments due Dec 28, 2026)",
     "detail": "Would extend transfer facility storage from 10 days to 14 consecutive calendar days. Manifest-section edits seen are citation corrections and responsible-person wording.",
-    "url": "https://www.federalregister.gov/documents/2026/11/27/2026-24084/technical-updates-to-the-rcra-hazardous-waste-permitting-regulations-permitting-technical-updates"
+    "url": "https://www.federalregister.gov/documents/2026/11/27/2026-24084/technical-updates-to-the-rcra-hazardous-waste-permitting-regulations-permitting-technical-updates",
+    "reviewed": "Key sections",
+    "status": "n/a",
+    "solution": "Proposed rule, not final: no change to manifest creation, signing or API logic (assessed 2026-11-30). The transporter article states the current 10-day limit and notes the proposal. If finalized, update that article and the University index, check state adoption, and recheck the D009 wastewater entry in treatmentStandards.ts.",
+    "strengths": {
+      "customer": "The Haz Waste University transporter article notes the proposed 14-day limit and that the 10-day limit still applies."
+    }
   }
 ]

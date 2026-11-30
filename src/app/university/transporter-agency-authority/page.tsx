@@ -60,8 +60,24 @@ export default function TransporterAgencyAuthorityArticle() {
         <em>&quot;does not apply to the period of time that such waste is actually in transit
         between the pick-up and delivery points.&quot;</em> There&apos;s no separate federal rule
         capping how long a shipment can be on the road overall — only this holding-time limit at a
-        transfer point, and the unrelated 90-day accumulation clock generators face before waste
-        ever ships in the first place.
+        transfer point, and the unrelated accumulation clock generators face before waste ever
+        ships in the first place: generally 90 days for large quantity generators, and 180 days
+        for small quantity generators (270 if the waste must travel 200 miles or more). State
+        rules can differ.
+      </p>
+      <p>
+        <strong>Proposed change:</strong> on November 27, 2026, EPA{" "}
+        <a
+          href="https://www.federalregister.gov/documents/2026/11/27/2026-24084/technical-updates-to-the-rcra-hazardous-waste-permitting-regulations-permitting-technical-updates"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-brand-blue hover:underline"
+        >
+          proposed
+        </a>{" "}
+        extending the transfer facility limit to 14 consecutive calendar days. It is not final, so
+        the 10-day limit still applies. EPA describes the change as less stringent than the current
+        rule, which means authorized states would not be required to adopt it.
       </p>
 
       <SubHeading>Agency authority — skipping the phone call</SubHeading>

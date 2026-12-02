@@ -14,3 +14,22 @@ export function getRcrainfoEnvironment(raw: string | undefined = process.env.RCR
     'RCRAInfo is not configured: RCRAINFO_ENV must be set to "prod" or "preprod" in Vercel. Ask the administrator to set it and redeploy.'
   );
 }
+
+const SIGN_IN_URLS = {
+  preprod: "https://rcrainfopreprod.epa.gov/rcrainfo/",
+  prod: "https://rcrainfo.epa.gov/rcrainfo/",
+} as const;
+
+/**
+ * RCRAInfo sign-in page for the environment this deployment actually uses
+ * (so "Regenerate key" opens the same system the saved key belongs to).
+ * Returns null when RCRAINFO_ENV is not configured, so the UI shows no link
+ * instead of guessing.
+ */
+export function getRcrainfoSignInUrl(raw: string | undefined = process.env.RCRAINFO_ENV): string | null {
+  try {
+    return SIGN_IN_URLS[getRcrainfoEnvironment(raw)];
+  } catch {
+    return null;
+  }
+}

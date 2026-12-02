@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 import { RcrainfoClient, resetRcrainfoAuthState } from "../src/lib/rcrainfo/client";
-import { getRcrainfoEnvironment } from "../src/lib/rcrainfo/environment";
+import { getRcrainfoEnvironment, getRcrainfoSignInUrl } from "../src/lib/rcrainfo/environment";
 import { formatRcrainfoError } from "../src/lib/rcrainfo/formatError";
 import { RcrainfoApiError, RcrainfoConfigError } from "../src/lib/rcrainfo/types";
 
@@ -143,6 +143,14 @@ async function main() {
     for (const bad of [undefined, "", "production", "dev"]) {
       assert.throws(() => getRcrainfoEnvironment(bad), RcrainfoConfigError);
     }
+  });
+
+  await fresh("Regenerate key link follows RCRAINFO_ENV and is hidden when unset", async () => {
+    assert.equal(getRcrainfoSignInUrl("preprod"), "https://rcrainfopreprod.epa.gov/rcrainfo/");
+    assert.equal(getRcrainfoSignInUrl("prod"), "https://rcrainfo.epa.gov/rcrainfo/");
+    assert.equal(getRcrainfoSignInUrl(" PROD "), "https://rcrainfo.epa.gov/rcrainfo/");
+    assert.equal(getRcrainfoSignInUrl(undefined), null);
+    assert.equal(getRcrainfoSignInUrl("staging"), null);
   });
 
   console.log("\nAll RCRAInfo lock-guard checks passed.");

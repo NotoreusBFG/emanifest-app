@@ -3,6 +3,7 @@
 import { upsertEpaCredentials, upsertDefaultEmergencyPhone, getDefaultEmergencyPhone } from '@/services/epaService';
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
+import { getRcrainfoSignInUrl } from '@/lib/rcrainfo/environment';
 
 type ActionState = { success: boolean; error?: string; message?: string } | null;
 
@@ -11,12 +12,16 @@ type ActionState = { success: boolean; error?: string; message?: string } | null
  * user's form and our database service [2].
  */
 export async function saveEpaSettingsAction(prevState: ActionState, formData: FormData) {
-  const apiId = formData.get('apiId') as string;
-  const apiKey = formData.get('apiKey') as string;
+  // The Settings fields use names that don't look like username/password so browser password
+  // managers leave them alone; the old names are still read in case an older page is open.
+  // Pasted keys often carry a trailing space or newline, which EPA reports as "Invalid API Id".
+  const apiId = String(formData.get('rcra_api_identifier') ?? formData.get('apiId') ?? '').trim();
+  const apiKey = String(formData.get('rcra_api_secret_value') ?? formData.get('apiKey') ?? '').trim();
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: 'Not logged in' };
+  if (!apiId || !apiKey) return { success: false, error: 'Enter both the API ID and the key.' };
 
   const result = await upsertEpaCredentials(supabase, user.id, apiId, apiKey);
 
@@ -61,4 +66,16 @@ export async function getDefaultEmergencyPhoneAction(): Promise<string | null> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
   return getDefaultEmergencyPhone(supabase, user.id);
+}
+
+/**
+ * Where "Regenerate key" should send the user: RCRAInfo's sign-in for the
+ * environment this deployment uses, or null if RCRAINFO_ENV isn't configured.
+ * Not a secret; signed-out callers get null anyway.
+ */
+export async function getRcrainfoSignInUrlAction(): Promise<string | null> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+  return getRcrainfoSignInUrl();
 }

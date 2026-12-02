@@ -82,8 +82,8 @@ export async function toggleApiKeyGeneratedAction(prevState: ActionState, formDa
  * verification fails, so the user doesn't have to retype a typo'd key.
  */
 export async function saveAndValidateCredentialsAction(prevState: ActionState, formData: FormData) {
-  const apiId = formData.get('apiId') as string;
-  const apiKey = formData.get('apiKey') as string;
+  const apiId = String(formData.get('apiId') ?? '').trim();
+  const apiKey = String(formData.get('apiKey') ?? '').trim();
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

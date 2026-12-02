@@ -1,4 +1,5 @@
 import { RcrainfoClient } from "@/lib/rcrainfo/client";
+import { getRcrainfoEnvironment } from "@/lib/rcrainfo/environment";
 import { getEpaCredentials } from "@/services/epaService";
 import { getActiveDelegationForUser, type DelegateSiteType } from "@/services/delegateRepository";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -21,7 +22,7 @@ export class DelegationScopeError extends Error {
 
 function clientFor(credentials: { apiId: string; apiKey: string }) {
   return new RcrainfoClient({
-    environment: (process.env.RCRAINFO_ENV as "preprod" | "prod") ?? "preprod",
+    environment: getRcrainfoEnvironment(),
     credentials: { apiId: credentials.apiId, apiKey: credentials.apiKey },
   });
 }

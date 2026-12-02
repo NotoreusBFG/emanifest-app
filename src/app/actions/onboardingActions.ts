@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { upsertEpaCredentials } from '@/services/epaService';
 import { getRcrainfoClientForUser } from '@/services/manifestService';
+import { formatRcrainfoError } from '@/lib/rcrainfo/formatError';
 import {
   getOnboardingProgress,
   markCredentialsEntered,
@@ -101,7 +102,7 @@ export async function saveAndValidateCredentialsAction(prevState: ActionState, f
   } catch (err) {
     await setCredentialsValidated(supabase, user.id, false);
     revalidatePath('/onboarding');
-    const message = err instanceof Error ? err.message : 'Verification failed';
+    const message = err instanceof Error ? formatRcrainfoError(err) : 'Verification failed';
     return { success: false, error: `Saved, but verification failed: ${message}` };
   }
 }

@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { RcrainfoClient } from "@/lib/rcrainfo/client";
+import { getRcrainfoEnvironment } from "@/lib/rcrainfo/environment";
 import { formatRcrainfoError } from "@/lib/rcrainfo/formatError";
 import { encrypt } from "@/lib/cryptoUtils";
 import { sendSms, SmsNotConfiguredError } from "@/lib/sms/twilioClient";
@@ -30,7 +31,7 @@ import {
 
 function clientFor(credentials: { apiId: string; apiKey: string }) {
   return new RcrainfoClient({
-    environment: (process.env.RCRAINFO_ENV as "preprod" | "prod") ?? "preprod",
+    environment: getRcrainfoEnvironment(),
     credentials,
   });
 }

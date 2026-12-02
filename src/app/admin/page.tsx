@@ -7,6 +7,8 @@ import { listPendingAccounts } from "@/services/profileRepository";
 import { approveAccountAction } from "@/app/actions/accountApprovalActions";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { listExceptionAgencies } from "@/services/exceptionReportRepository";
+import { saveExceptionAgencyAction } from "@/app/actions/exceptionAgencyActions";
 
 const FLAG_LABELS: Record<string, { label: string; description: string }> = {
   mm2_ui: {
@@ -33,6 +35,7 @@ export default async function AdminPage() {
 
   const flags = await listFeatureFlags(supabase);
   const pendingAccounts = await listPendingAccounts(supabase);
+  const agencies = await listExceptionAgencies(supabase);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-10">
@@ -78,6 +81,41 @@ export default async function AdminPage() {
             ))}
           </div>
         )}
+      </div>
+
+
+      <div className="mt-10">
+        <h2 className="text-xl font-bold text-brand-navy">Exception report agencies</h2>
+        <p className="mt-1 text-gray-600">
+          The state agency address that exception report letters go to, by generator state. Nothing is built in: a state
+          with no address makes the sender type one. Leave the email blank to clear it.
+        </p>
+        <div className="mt-4 flex flex-col gap-3">
+          {[...agencies, { stateCode: "", agencyName: "", email: null }].map((a) => (
+            <Card key={a.stateCode || "new"} className="p-4">
+              <form action={saveExceptionAgencyAction} className="grid gap-2 sm:grid-cols-[4rem_1fr_1fr_auto] sm:items-end">
+                <label className="text-xs text-gray-600">
+                  State
+                  <input name="stateCode" defaultValue={a.stateCode} readOnly={!!a.stateCode} maxLength={2} required placeholder="VA"
+                    className="mt-1 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm uppercase" />
+                </label>
+                <label className="text-xs text-gray-600">
+                  Agency name
+                  <input name="agencyName" defaultValue={a.agencyName} required
+                    className="mt-1 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm" />
+                </label>
+                <label className="text-xs text-gray-600">
+                  Email {a.stateCode && !a.email && <span className="text-amber-700">(not set)</span>}
+                  <input name="email" type="email" defaultValue={a.email ?? ""}
+                    className="mt-1 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm" />
+                </label>
+                <button type="submit" className="rounded-full border-2 border-brand-blue px-4 py-1.5 text-sm font-semibold text-brand-blue hover:bg-brand-tint">
+                  {a.stateCode ? "Save" : "Add state"}
+                </button>
+              </form>
+            </Card>
+          ))}
+        </div>
       </div>
 
       <div className="mt-10">

@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { SendForSignature } from "@/components/SendForSignature";
+import { getLatestSentByMtn } from "@/services/exceptionReportRepository";
 import { AccountStatusCard } from "@/components/AccountStatusCard";
 import { deriveManifestBadge } from "@/lib/manifestStatusBadge";
 import { getExceptionReportAlert } from "@/lib/exceptionReportTiming";
@@ -31,6 +32,7 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser();
 
   const manifests = user ? await listManifestsForUser(supabase, user.id) : [];
+  const sentExceptionReports = user ? await getLatestSentByMtn(supabase, user.id) : new Map();
 
   // Both batched (one query each, not one per row) so the dashboard stays
   // fast and local-only regardless of list length -- see each function's
@@ -241,6 +243,26 @@ export default async function DashboardPage() {
                         ⚠ {exceptionAlert.label}
                       </span>
                     )}
+                    {exceptionAlert?.stage === "file" &&
+                      (sentExceptionReports.get(m.epa_mtn) ? (
+                        <span className="text-xs font-semibold" style={{ color: "#2e7d32" }}>
+                          ✔ Exception report sent {new Date(sentExceptionReports.get(m.epa_mtn)!.sentAt).toLocaleDateString()}{" "}
+                          <Link
+                            href={`/manifests/exception-report?mtn=${encodeURIComponent(m.epa_mtn)}&resend=1`}
+                            className="font-normal text-gray-500 underline"
+                          >
+                            Resend
+                          </Link>
+                        </span>
+                      ) : (
+                        <Link
+                          href={`/manifests/exception-report?mtn=${encodeURIComponent(m.epa_mtn)}`}
+                          className="rounded px-2 py-1 text-xs font-semibold text-white hover:opacity-90"
+                          style={{ background: "#c0392b" }}
+                        >
+                          Send exception report
+                        </Link>
+                      ))}
                     {ldrNotice ? (
                       <Link
                         href={`/ldr/${ldrNotice.id}`}

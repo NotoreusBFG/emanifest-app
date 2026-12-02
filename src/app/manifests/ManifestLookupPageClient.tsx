@@ -18,6 +18,7 @@ import { inputStyle, primaryButtonStyle } from "@/lib/formStyles";
 import { Card } from "@/components/ui/Card";
 import { SignManifestPanel } from "./SignManifestPanel";
 import { SendForSignature } from "@/components/SendForSignature";
+import { ExceptionReportAction } from "./ExceptionReportAction";
 import { findActiveLdrNoticeAction } from "@/app/actions/ldrActions";
 import type { LdrNotice, LdrWasteLineEntry } from "@/lib/ldr/types";
 import { formatElapsedHours, getTransporterTimingInfo, TRANSPORTER_TIMING_COLOR } from "@/lib/transporterTiming";
@@ -274,6 +275,7 @@ function ManifestSummary({
         {" · "}
         <strong>Submission type:</strong> {manifest.submissionType}
       </p>
+      <ExceptionReportAction manifest={manifest} />
       <p style={{ color: "#666", fontSize: "14px" }}>
         Created {formatDate(manifest.createdDate)} · Updated {formatDate(manifest.updatedDate)}
         {manifest.shippedDate && <> · Shipped {formatDate(manifest.shippedDate)}</>}

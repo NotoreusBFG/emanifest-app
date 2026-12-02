@@ -16,6 +16,29 @@ export class EmailNotConfiguredError extends Error {
  * EmailNotConfiguredError as an expected, handled case, not a bug.
  */
 export async function sendEmail(to: string, subject: string, body: string): Promise<void> {
+  await sendEmailWithOptions({ to: [to], subject, text: body });
+}
+
+export interface EmailAttachment {
+  filename: string;
+  content: Uint8Array;
+}
+
+export interface SendEmailOptions {
+  to: string[];
+  subject: string;
+  text: string;
+  cc?: string[];
+  /** Where replies go. The From address is always the app's own verified domain. */
+  replyTo?: string;
+  attachments?: EmailAttachment[];
+}
+
+/**
+ * Same Resend call as sendEmail, with CC, reply-to and attachments (used by the
+ * exception report letter). Returns Resend's message id when it gives one.
+ */
+export async function sendEmailWithOptions(options: SendEmailOptions): Promise<string | null> {
   const apiKey = process.env.RESEND_API_KEY;
   const domain = process.env.RESEND_EMAIL_DOMAIN;
   if (!apiKey || !domain) {
@@ -35,14 +58,30 @@ export async function sendEmail(to: string, subject: string, body: string): Prom
       // records verified in Resend before sending actually works;
       // provisioning the integration alone doesn't verify it.
       from: `ManifestMate <notifications@${domain}>`,
-      to: [to],
-      subject,
-      text: body,
+      to: options.to,
+      subject: options.subject,
+      text: options.text,
+      ...(options.cc?.length ? { cc: options.cc } : {}),
+      ...(options.replyTo ? { reply_to: options.replyTo } : {}),
+      ...(options.attachments?.length
+        ? {
+            attachments: options.attachments.map((a) => ({
+              filename: a.filename,
+              content: Buffer.from(a.content).toString("base64"),
+            })),
+          }
+        : {}),
     }),
   });
 
   if (!res.ok) {
     const detail = await res.text();
     throw new Error(`Resend send failed (${res.status}): ${detail}`);
+  }
+  try {
+    const data = (await res.json()) as { id?: string };
+    return data.id ?? null;
+  } catch {
+    return null;
   }
 }

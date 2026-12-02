@@ -14,7 +14,12 @@
 import assert from "node:assert/strict";
 import { RcrainfoClient, resetRcrainfoAuthState } from "../src/lib/rcrainfo/client";
 import { getRcrainfoEnvironment, getRcrainfoSignInUrl } from "../src/lib/rcrainfo/environment";
-import { formatRcrainfoError } from "../src/lib/rcrainfo/formatError";
+import {
+  describeRcrainfoError,
+  formatRcrainfoError,
+  RCRAINFO_INVALID_MESSAGE,
+  RCRAINFO_LOCKED_MESSAGE,
+} from "../src/lib/rcrainfo/formatError";
 import { RcrainfoApiError, RcrainfoConfigError } from "../src/lib/rcrainfo/types";
 
 type Handler = (url: string) => Response | Promise<Response>;
@@ -55,21 +60,27 @@ async function main() {
     assert.equal(calls.length, 1, `EPA was called ${calls.length} times, expected 1`);
   });
 
-  await fresh("locked message names the lock, environment and errorId", async () => {
+  await fresh("locked ID shows the plain message (real and cooldown), details separate", async () => {
     handler = () => json(500, LOCKED);
     const first = await mk().getSiteDetails("VA123").catch((e) => e);
     const again = await mk().getSiteDetails("VA123").catch((e) => e);
+    assert.equal(again.meta?.blocked, true);
     for (const e of [first, again]) {
-      const msg = formatRcrainfoError(e);
-      assert.match(msg, /locked this API ID/);
-      assert.match(msg, /preprod/);
-      assert.match(msg, /09495203-7430-4256-9ab6-d35d4b4e605e/);
-      assert.match(msg, /regenerate/);
+      const info = describeRcrainfoError(e);
+      assert.equal(info.kind, "locked");
+      assert.equal(info.message, RCRAINFO_LOCKED_MESSAGE);
+      assert.equal(
+        formatRcrainfoError(e),
+        "Your RCRAInfo API key needs to be regenerated. The API ID is locked after too many failed attempts."
+      );
+      assert.doesNotMatch(info.message, /\{|errorId|E_Security/, "no raw JSON or codes in the headline");
+      assert.match(info.details ?? "", /09495203-7430-4256-9ab6-d35d4b4e605e/);
+      assert.match(info.details ?? "", /E_SecurityApiIdLocked/);
+      assert.match(info.details ?? "", /preprod/);
     }
-    assert.match(formatRcrainfoError(again), /stopped calling EPA/);
     handler = () => json(500, LOCKED);
-    const prodMsg = formatRcrainfoError(await mk("P1", "K", "prod").getSiteDetails("X").catch((e) => e));
-    assert.match(prodMsg, /production/);
+    const prodInfo = describeRcrainfoError(await mk("P1", "K", "prod").getSiteDetails("X").catch((e) => e));
+    assert.match(prodInfo.details ?? "", /production/);
   });
 
   await fresh("good token is cached across client objects", async () => {
@@ -94,7 +105,7 @@ async function main() {
     await assert.rejects(() => mk("ID1", "KEYBAD").getSiteDetails("A"));
     assert.equal(authCalls(), 1, "second try with the same bad key must not call EPA");
     const msg = formatRcrainfoError(await mk("ID1", "KEYBAD").getSiteDetails("A").catch((e) => e));
-    assert.match(msg, /rejected the saved API ID and key/);
+    assert.equal(msg, RCRAINFO_INVALID_MESSAGE);
     await mk("ID1", "KEYGOOD").getSiteDetails("A"); // saved a new key
     assert.equal(authCalls(), 2);
   });
@@ -135,6 +146,26 @@ async function main() {
     await assert.rejects(() => mk().getSiteDetails("A"));
     handler = (u) => (u.includes("/auth/") ? json(200, goodToken()) : json(200, {}));
     await mk().getSiteDetails("A");
+  });
+
+  await fresh("other credential codes and cooldown read the same; other errors stay short", async () => {
+    for (const code of ["E_SecurityInvalidCredentials", "E_SecurityApiInvalidCredentials", "E_SecurityApiIdExpired"]) {
+      resetRcrainfoAuthState();
+      handler = () => json(401, { code, message: "x", errorId: "r1" });
+      for (let i = 0; i < 2; i++) {
+        const info = describeRcrainfoError(await mk("ID9", "K9").getSiteDetails("A").catch((e) => e));
+        assert.equal(info.kind, "invalid_credentials", code);
+        assert.equal(info.message, RCRAINFO_INVALID_MESSAGE);
+        assert.match(info.details ?? "", new RegExp(code));
+      }
+    }
+    resetRcrainfoAuthState();
+    handler = (u) =>
+      u.includes("/auth/") ? json(200, goodToken()) : json(404, { code: "E_ManifestNotFound", message: "Manifest not found", errorId: "z9" });
+    const other = describeRcrainfoError(await mk().getManifest("100091730ELC").catch((e) => e));
+    assert.equal(other.kind, "other");
+    assert.equal(other.message, "RCRAInfo couldn't complete that request: Manifest not found");
+    assert.match(other.details ?? "", /E_ManifestNotFound/);
   });
 
   await fresh("RCRAINFO_ENV fails closed", async () => {

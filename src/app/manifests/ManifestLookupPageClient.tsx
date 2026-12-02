@@ -161,7 +161,27 @@ function ManifestLookupPageInner({ generatorSearchEnabled }: ManifestLookupPageC
           </form>
 
           {state && !state.success && (
-            <p style={{ color: "red" }}>❌ {state.error}</p>
+            <div style={{ color: "red" }}>
+              <p style={{ margin: 0 }}>❌ {state.error}</p>
+              {(state.errorKind === "locked" || state.errorKind === "invalid_credentials") && (
+                <p style={{ margin: "6px 0 0", fontSize: "14px" }}>
+                  {state.regenerateUrl && (
+                    <>
+                      <a href={state.regenerateUrl} target="_blank" rel="noopener noreferrer" style={{ color: brand.blue, textDecoration: "underline" }}>
+                        Regenerate key
+                      </a>
+                      {" · "}
+                    </>
+                  )}
+                  <Link href="/settings" style={{ color: brand.blue, textDecoration: "underline" }}>
+                    Go to Settings
+                  </Link>
+                </p>
+              )}
+              {state.errorDetails && (
+                <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#6b7280" }}>Details: {state.errorDetails}</p>
+              )}
+            </div>
           )}
 
           <RecentSearches refreshKey={recentSearchesVersion} />

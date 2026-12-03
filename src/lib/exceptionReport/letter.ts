@@ -11,6 +11,8 @@ export interface LetterParty {
   epaSiteId: string;
   address: string;
   contact: string | null;
+  /** Contact email on file in RCRAInfo, if any (prefill only). */
+  email: string | null;
   signedAt: string | null;
 }
 
@@ -59,6 +61,7 @@ function toParty(h: Handler): LetterParty {
     epaSiteId: h.epaSiteId,
     address: formatAddress(h.siteAddress ?? h.mailingAddress),
     contact: contactLine(h),
+    email: h.contact?.email?.trim() || null,
     signedAt: getHandlerSignatureStatus(h).signatureDate ?? null,
   };
 }

@@ -13,6 +13,9 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
   const [stepsTaken, setStepsTaken] = useState("");
   const [agencyEmail, setAgencyEmail] = useState(draft.agencyEmail ?? "");
   const [facilityEmail, setFacilityEmail] = useState(draft.facilityEmail ?? "");
+  const [transporterEmails, setTransporterEmails] = useState<Record<string, string>>(
+    Object.fromEntries(draft.transporters.map((t) => [t.epaSiteId, t.email ?? ""]))
+  );
   const [resend, setResend] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -34,11 +37,17 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
         stepsTaken,
         agencyEmail,
         facilityEmail,
+        transporterEmails: draft.transporters.map((t) => ({ epaSiteId: t.epaSiteId, email: transporterEmails[t.epaSiteId] ?? "" })),
         resend: alreadySent,
       });
       setResult(
         res.success
-          ? { ok: true, message: `Sent ${new Date(res.sentAt).toLocaleString()}.${res.warning ? " " + res.warning : ""}` }
+          ? {
+              ok: true,
+              message: res.testMode
+                ? `TEST email sent ${new Date(res.sentAt).toLocaleString()} to ${res.deliveredTo.join(", ")} only (CC: you). Nothing went to the real recipients, and the manifest is not marked as sent.${res.warning ? " " + res.warning : ""}`
+                : `Sent ${new Date(res.sentAt).toLocaleString()}.${res.warning ? " " + res.warning : ""}`,
+            }
           : { ok: false, message: res.error }
       );
     });
@@ -64,11 +73,25 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
         </p>
       </Card>
 
+      {draft.testMode && (
+        <Card className="border-l-4 border-red-500 p-4">
+          <p className="text-sm font-semibold text-red-700">Test mode is on.</p>
+          <p className="mt-1 text-sm text-gray-700">
+            {draft.testAddress
+              ? `This letter will be delivered only to ${draft.testAddress} (you are CC'd). The agency, facility and transporter addresses below are not emailed; they are listed at the top of the test email instead.`
+              : "No test address is saved, so nothing can be sent until an admin sets one on the Admin page."}
+          </p>
+        </Card>
+      )}
+
       {alreadySent && (
         <Card className="p-4">
           <p className="text-sm text-gray-700">
             ✔ An exception report letter was already sent on {new Date(draft.previouslySent!.sentAt).toLocaleString()} to{" "}
-            {[draft.previouslySent!.recipients.agency, draft.previouslySent!.recipients.facility].filter(Boolean).join(" and ")}.
+            {(draft.previouslySent!.recipients.deliveredTo?.length
+              ? draft.previouslySent!.recipients.deliveredTo
+              : [draft.previouslySent!.recipients.agency, draft.previouslySent!.recipients.facility].filter(Boolean)
+            ).join(" and ")}.
           </p>
           {!resendRequested && !resend && !sentNow && (
             <button type="button" onClick={() => setResend(true)} className="mt-2 text-sm font-medium text-brand-blue underline">
@@ -103,6 +126,18 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
             hint={draft.facilityEmail ? "From the email on file in RCRAInfo." : "RCRAInfo has no email on file for this facility. Type it here."}
             disabled={locked || sentNow}
           />
+          {draft.transporters.map((t) => (
+            <Input
+              key={t.epaSiteId}
+              id={`transporter-${t.epaSiteId}`}
+              type="email"
+              label={`Transporter (${t.name}), optional`}
+              value={transporterEmails[t.epaSiteId] ?? ""}
+              onChange={(e) => setTransporterEmails((prev) => ({ ...prev, [t.epaSiteId]: e.target.value }))}
+              hint={t.email ? "From the saved default or the email on file." : "No email on file. Leave blank to skip this transporter."}
+              disabled={locked || sentNow}
+            />
+          ))}
           <p className="text-sm text-gray-600">
             CC: <strong>{draft.userEmail}</strong> (you). Replies go to you.
           </p>

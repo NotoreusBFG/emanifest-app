@@ -8,6 +8,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildExceptionLetter, extractLetterData, getManifestSignDates, isValidEmail } from "../src/lib/exceptionReport/letter";
+import { resolveDelivery, FAIL_CLOSED_SETTINGS } from "../src/lib/exceptionReport/recipients";
 import { buildManifestCopyPdf } from "../src/lib/exceptionReport/pdf";
 import { getExceptionReportAlert } from "../src/lib/exceptionReportTiming";
 import type { Manifest } from "../src/lib/rcrainfo/types";
@@ -132,3 +133,69 @@ check("PDF is well-formed, with special characters and a long waste list over se
 });
 
 console.log("\nAll exception report checks passed.");
+
+const intended = {
+  agency: "deq@state.test",
+  facility: "ops@facility.test",
+  transporters: [{ name: "Haul & Co", email: "dispatch@haul.test" }, { name: "Other Hauler", email: "" }],
+};
+
+check("test mode: only the test address in To, user CC'd, nobody real gets mail", () => {
+  const r = resolveDelivery({ testMode: true, testAddress: "matt.gemmell@outlook.com" }, intended, "user@client.test");
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.to, ["matt.gemmell@outlook.com"]);
+  assert.deepEqual(r.cc, ["user@client.test"]);
+  assert.equal(r.testMode, true);
+  assert.equal(r.subjectPrefix, "[TEST] ");
+  const everyone = [...r.to, ...r.cc].join(" ");
+  for (const real of ["deq@state.test", "ops@facility.test", "dispatch@haul.test"]) assert.ok(!everyone.includes(real));
+  // the banner names who it would have gone to
+  for (const real of ["deq@state.test", "ops@facility.test", "dispatch@haul.test"]) assert.ok(r.banner.includes(real));
+});
+
+check("test mode: the user is not CC'd twice when they are the test address", () => {
+  const r = resolveDelivery({ testMode: true, testAddress: "Matt@X.test" }, intended, "matt@x.test");
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.cc, []);
+});
+
+check("test mode fails closed: missing row, blank or invalid address refuse to send", () => {
+  assert.equal(resolveDelivery(FAIL_CLOSED_SETTINGS, intended, "u@c.test").ok, false);
+  assert.equal(resolveDelivery({ testMode: true, testAddress: "" }, intended, "u@c.test").ok, false);
+  assert.equal(resolveDelivery({ testMode: true, testAddress: "not-an-email" }, intended, "u@c.test").ok, false);
+});
+
+check("test mode does not require agency or facility addresses; bad typed addresses still rejected", () => {
+  const blank = { agency: "", facility: "", transporters: [] };
+  assert.ok(resolveDelivery({ testMode: true, testAddress: "t@x.test" }, blank, "u@c.test").ok);
+  assert.equal(resolveDelivery({ testMode: true, testAddress: "t@x.test" }, { ...blank, agency: "bad" }, "u@c.test").ok, false);
+});
+
+check("live mode: agency, facility and transporters get it; blank agency/facility refused; transporters optional", () => {
+  const r = resolveDelivery({ testMode: false, testAddress: "t@x.test" }, intended, "user@client.test");
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.to, ["deq@state.test", "ops@facility.test", "dispatch@haul.test"]);
+  assert.deepEqual(r.cc, ["user@client.test"]);
+  assert.equal(r.banner, "");
+  assert.equal(r.subjectPrefix, "");
+  assert.equal(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, agency: "" }, "u@c.test").ok, false);
+  assert.equal(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, facility: "" }, "u@c.test").ok, false);
+  assert.ok(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, transporters: [] }, "u@c.test").ok);
+  assert.equal(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, transporters: [{ name: "X", email: "nope" }] }, "u@c.test").ok, false);
+});
+
+check("live mode de-duplicates recipients", () => {
+  const r = resolveDelivery({ testMode: false, testAddress: null }, { agency: "a@x.test", facility: "A@x.test", transporters: [] }, "a@x.test");
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.deepEqual(r.to, ["a@x.test"]);
+    assert.deepEqual(r.cc, []);
+  }
+});
+
+check("parties carry the RCRAInfo contact email for prefill", () => {
+  const m = manifest({ transporters: [{ epaSiteId: "VAR000000002", name: "Haul & Co", order: 1, contact: { email: " d@haul.test " }, electronicSignaturesInfo: signed(daysAgo(69)) }] });
+  assert.equal(extractLetterData(m, 70).transporters[0].email, "d@haul.test");
+});

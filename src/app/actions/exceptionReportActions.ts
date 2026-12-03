@@ -11,12 +11,14 @@ import {
   buildExceptionLetter,
   extractLetterData,
   getManifestSignDates,
-  isValidEmail,
   type ExceptionLetterData,
 } from "@/lib/exceptionReport/letter";
 import { buildManifestCopyPdf } from "@/lib/exceptionReport/pdf";
+import { resolveDelivery } from "@/lib/exceptionReport/recipients";
 import {
+  getContactEmails,
   getExceptionAgency,
+  getExceptionSettings,
   getLatestSent,
   recordSentExceptionReport,
   type SentExceptionReport,
@@ -31,6 +33,11 @@ export type ExceptionReportDraft = {
   agencyEmail: string | null;
   stateCode: string | null;
   facilityEmail: string | null;
+  /** Transporters on the manifest with the best known email (stored default, else RCRAInfo contact). */
+  transporters: { epaSiteId: string; name: string; email: string | null }[];
+  /** While true, the letter goes only to testAddress. */
+  testMode: boolean;
+  testAddress: string | null;
   previouslySent: SentExceptionReport | null;
   /** RCRAInfo sign-in for the environment in use, for the "file it in e-Manifest" link. */
   rcrainfoUrl: string | null;
@@ -89,6 +96,8 @@ export async function prepareExceptionReportAction(mtn: string): Promise<Prepare
   const data = extractLetterData(manifest, daysElapsed);
   const agency = data.generatorState ? await getExceptionAgency(supabase, data.generatorState) : null;
   const previouslySent = await getLatestSent(supabase, user.id, data.mtn);
+  const settings = await getExceptionSettings(supabase);
+  const stored = await getContactEmails(supabase, [data.facility.epaSiteId, ...data.transporters.map((t) => t.epaSiteId)]);
 
   return {
     success: true,
@@ -98,7 +107,14 @@ export async function prepareExceptionReportAction(mtn: string): Promise<Prepare
       agencyName: agency?.agencyName ?? null,
       agencyEmail: agency?.email ?? null,
       stateCode: data.generatorState,
-      facilityEmail: data.facilityEmailOnFile,
+      facilityEmail: stored.get(data.facility.epaSiteId) ?? data.facilityEmailOnFile,
+      transporters: data.transporters.map((t) => ({
+        epaSiteId: t.epaSiteId,
+        name: t.name,
+        email: stored.get(t.epaSiteId) ?? t.email,
+      })),
+      testMode: settings.testMode,
+      testAddress: settings.testAddress,
       previouslySent,
       rcrainfoUrl: getRcrainfoSignInUrl(),
     },
@@ -110,12 +126,14 @@ export type SendExceptionReportInput = {
   stepsTaken: string;
   agencyEmail: string;
   facilityEmail: string;
+  /** Optional per-transporter emails; only reach the transporter once test mode is off. */
+  transporterEmails: { epaSiteId: string; email: string }[];
   /** Must be true to send again after one has already gone out. */
   resend: boolean;
 };
 
 export type SendResult =
-  | { success: true; sentAt: string; warning?: string }
+  | { success: true; sentAt: string; warning?: string; testMode: boolean; deliveredTo: string[] }
   | { success: false; error: string };
 
 export async function sendExceptionReportAction(input: SendExceptionReportInput): Promise<SendResult> {
@@ -125,8 +143,6 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
 
   if (!stepsTaken) return { success: false, error: "Describe what has been done to track the shipment before sending." };
   if (stepsTaken.length > 4000) return { success: false, error: "The steps taken text is too long (4000 characters max)." };
-  if (!isValidEmail(agencyEmail)) return { success: false, error: "Enter a valid email address for the state agency." };
-  if (!isValidEmail(facilityEmail)) return { success: false, error: "Enter a valid email address for the designated facility." };
 
   const loaded = await loadDueManifest(String(input.mtn ?? "").trim());
   if (!loaded.ok) return { success: false, error: loaded.error };
@@ -139,17 +155,28 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
   }
 
   const agency = data.generatorState ? await getExceptionAgency(supabase, data.generatorState) : null;
+  const settings = await getExceptionSettings(supabase);
+
+  // Only transporters actually on this manifest can receive anything; the browser's list is matched by EPA ID.
+  const typed = new Map((Array.isArray(input.transporterEmails) ? input.transporterEmails : []).map((t) => [String(t.epaSiteId), String(t.email ?? "")]));
+  const transporters = data.transporters.map((t) => ({ name: t.name, email: typed.get(t.epaSiteId) ?? "" }));
+
+  const delivery = resolveDelivery(settings, { agency: agencyEmail, facility: facilityEmail, transporters }, user.email);
+  if (!delivery.ok) return { success: false, error: delivery.error };
+
   const letter = buildExceptionLetter({ data, stepsTaken, agencyName: agency?.agencyName ?? null, senderEmail: user.email });
+  const subject = delivery.subjectPrefix + letter.subject;
+  const body = delivery.banner + letter.text;
   const pdf = buildManifestCopyPdf(data);
 
   let providerId: string | null;
   try {
     providerId = await sendEmailWithOptions({
-      to: [agencyEmail, facilityEmail],
-      cc: [user.email],
+      to: delivery.to,
+      cc: delivery.cc,
       replyTo: user.email,
-      subject: letter.subject,
-      text: letter.text,
+      subject,
+      text: body,
       attachments: [{ filename: `manifest-${data.mtn}.pdf`, content: pdf }],
     });
   } catch (err) {
@@ -161,11 +188,18 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
   const recordError = await recordSentExceptionReport(supabase, {
     userId: user.id,
     epaMtn: data.mtn,
-    recipients: { agency: agencyEmail, facility: facilityEmail, cc: user.email },
-    subject: letter.subject,
+    recipients: {
+      agency: agencyEmail || null,
+      facility: facilityEmail || null,
+      transporters: transporters.map((t) => t.email).filter(Boolean),
+      cc: delivery.cc,
+      deliveredTo: delivery.to,
+    },
+    subject,
     stepsTaken,
-    letterText: letter.text,
+    letterText: body,
     emailProviderId: providerId,
+    testMode: delivery.testMode,
   });
   revalidatePath("/dashboard");
   revalidatePath("/manifests");
@@ -174,9 +208,11 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
       success: true,
       sentAt,
       warning: `The email was sent, but saving the record failed (${recordError}). Keep your CC copy as proof.`,
+      testMode: delivery.testMode,
+      deliveredTo: delivery.to,
     };
   }
-  return { success: true, sentAt };
+  return { success: true, sentAt, testMode: delivery.testMode, deliveredTo: delivery.to };
 }
 
 /** Small read for the manifest page: has a letter already gone out for this manifest? */

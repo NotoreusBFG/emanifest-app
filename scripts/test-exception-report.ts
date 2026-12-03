@@ -7,8 +7,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildExceptionLetter, extractLetterData, getManifestSignDates, isValidEmail } from "../src/lib/exceptionReport/letter";
-import { resolveDelivery, FAIL_CLOSED_SETTINGS } from "../src/lib/exceptionReport/recipients";
+import { buildExceptionLetter, copyList, extractLetterData, getManifestSignDates, isValidEmail } from "../src/lib/exceptionReport/letter";
+import { resolveDelivery, countsAsSent, FAIL_CLOSED_SETTINGS } from "../src/lib/exceptionReport/recipients";
 import { buildManifestCopyPdf } from "../src/lib/exceptionReport/pdf";
 import { getExceptionReportAlert } from "../src/lib/exceptionReportTiming";
 import type { Manifest } from "../src/lib/rcrainfo/types";
@@ -136,22 +136,31 @@ console.log("\nAll exception report checks passed.");
 
 const intended = {
   agency: "deq@state.test",
+  copyFacility: false,
   facility: "ops@facility.test",
+  copyTransporter: false,
   transporters: [{ name: "Haul & Co", email: "dispatch@haul.test" }, { name: "Other Hauler", email: "" }],
 };
+const TEST = { testMode: true, testAddress: "matt.gemmell@outlook.com" };
+const LIVE = { testMode: false, testAddress: null };
+const REAL = ["deq@state.test", "ops@facility.test", "dispatch@haul.test"];
 
-check("test mode: only the test address in To, user CC'd, nobody real gets mail", () => {
-  const r = resolveDelivery({ testMode: true, testAddress: "matt.gemmell@outlook.com" }, intended, "user@client.test");
-  assert.ok(r.ok);
-  if (!r.ok) return;
-  assert.deepEqual(r.to, ["matt.gemmell@outlook.com"]);
-  assert.deepEqual(r.cc, ["user@client.test"]);
-  assert.equal(r.testMode, true);
-  assert.equal(r.subjectPrefix, "[TEST] ");
-  const everyone = [...r.to, ...r.cc].join(" ");
-  for (const real of ["deq@state.test", "ops@facility.test", "dispatch@haul.test"]) assert.ok(!everyone.includes(real));
-  // the banner names who it would have gone to
-  for (const real of ["deq@state.test", "ops@facility.test", "dispatch@haul.test"]) assert.ok(r.banner.includes(real));
+check("test mode: only the test address in To, user CC'd, nobody real gets mail (even with both copies ticked)", () => {
+  for (const ticks of [{}, { copyFacility: true, copyTransporter: true }]) {
+    const r = resolveDelivery(TEST, { ...intended, ...ticks }, "user@client.test");
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.deepEqual(r.to, ["matt.gemmell@outlook.com"]);
+    assert.deepEqual(r.cc, ["user@client.test"]);
+    assert.equal(r.subjectPrefix, "[TEST] ");
+    const everyone = [...r.to, ...r.cc].join(" ");
+    for (const real of REAL) assert.ok(!everyone.includes(real));
+    assert.ok(r.banner.includes("deq@state.test"));
+  }
+  const both = resolveDelivery(TEST, { ...intended, copyFacility: true, copyTransporter: true }, "u@c.test");
+  assert.ok(both.ok && both.banner.includes("ops@facility.test") && both.banner.includes("dispatch@haul.test"));
+  const none = resolveDelivery(TEST, intended, "u@c.test");
+  assert.ok(none.ok && none.banner.includes("not ticked") && !none.banner.includes("ops@facility.test"));
 });
 
 check("test mode: the user is not CC'd twice when they are the test address", () => {
@@ -166,33 +175,70 @@ check("test mode fails closed: missing row, blank or invalid address refuse to s
   assert.equal(resolveDelivery({ testMode: true, testAddress: "not-an-email" }, intended, "u@c.test").ok, false);
 });
 
-check("test mode does not require agency or facility addresses; bad typed addresses still rejected", () => {
-  const blank = { agency: "", facility: "", transporters: [] };
-  assert.ok(resolveDelivery({ testMode: true, testAddress: "t@x.test" }, blank, "u@c.test").ok);
-  assert.equal(resolveDelivery({ testMode: true, testAddress: "t@x.test" }, { ...blank, agency: "bad" }, "u@c.test").ok, false);
+check("test mode does not need an agency address; a bad typed address is still rejected", () => {
+  const blank = { ...intended, agency: "", facility: "", transporters: [] };
+  assert.ok(resolveDelivery(TEST, blank, "u@c.test").ok);
+  assert.equal(resolveDelivery(TEST, { ...blank, agency: "bad" }, "u@c.test").ok, false);
+  assert.equal(resolveDelivery(TEST, { ...blank, copyFacility: true, facility: "bad" }, "u@c.test").ok, false);
 });
 
-check("live mode: agency, facility and transporters get it; blank agency/facility refused; transporters optional", () => {
-  const r = resolveDelivery({ testMode: false, testAddress: "t@x.test" }, intended, "user@client.test");
+check("live mode default: the agency alone is To, only the user is CC'd; unticked copies are never mailed", () => {
+  const r = resolveDelivery(LIVE, intended, "user@client.test");
   assert.ok(r.ok);
   if (!r.ok) return;
-  assert.deepEqual(r.to, ["deq@state.test", "ops@facility.test", "dispatch@haul.test"]);
+  assert.deepEqual(r.to, ["deq@state.test"]);
   assert.deepEqual(r.cc, ["user@client.test"]);
   assert.equal(r.banner, "");
-  assert.equal(r.subjectPrefix, "");
-  assert.equal(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, agency: "" }, "u@c.test").ok, false);
-  assert.equal(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, facility: "" }, "u@c.test").ok, false);
-  assert.ok(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, transporters: [] }, "u@c.test").ok);
-  assert.equal(resolveDelivery({ testMode: false, testAddress: null }, { ...intended, transporters: [{ name: "X", email: "nope" }] }, "u@c.test").ok, false);
+  // an invalid address in an UNTICKED box is ignored, not an error
+  assert.ok(resolveDelivery(LIVE, { ...intended, facility: "garbage" }, "u@c.test").ok);
+});
+
+check("live mode: ticked copies are CC'd; ticked with no address is refused; agency required", () => {
+  const f = resolveDelivery(LIVE, { ...intended, copyFacility: true }, "user@client.test");
+  assert.ok(f.ok && f.to.length === 1 && f.cc.join() === "user@client.test,ops@facility.test");
+  const t = resolveDelivery(LIVE, { ...intended, copyTransporter: true }, "user@client.test");
+  assert.ok(t.ok && t.cc.join() === "user@client.test,dispatch@haul.test");
+  const both = resolveDelivery(LIVE, { ...intended, copyFacility: true, copyTransporter: true }, "user@client.test");
+  assert.ok(both.ok && both.cc.length === 3 && both.to.join() === "deq@state.test");
+  assert.equal(resolveDelivery(LIVE, { ...intended, copyFacility: true, facility: "" }, "u@c.test").ok, false);
+  assert.equal(resolveDelivery(LIVE, { ...intended, copyTransporter: true, transporters: [{ name: "X", email: "" }] }, "u@c.test").ok, false);
+  assert.equal(resolveDelivery(LIVE, { ...intended, copyTransporter: true, transporters: [{ name: "X", email: "nope" }] }, "u@c.test").ok, false);
+  assert.equal(resolveDelivery(LIVE, { ...intended, agency: "" }, "u@c.test").ok, false);
 });
 
 check("live mode de-duplicates recipients", () => {
-  const r = resolveDelivery({ testMode: false, testAddress: null }, { agency: "a@x.test", facility: "A@x.test", transporters: [] }, "a@x.test");
+  const r = resolveDelivery(LIVE, { ...intended, agency: "a@x.test", copyFacility: true, facility: "A@x.test" }, "a@x.test");
   assert.ok(r.ok);
   if (r.ok) {
     assert.deepEqual(r.to, ["a@x.test"]);
     assert.deepEqual(r.cc, []);
   }
+});
+
+check("letter: copy line and the sender's note appear only when given", () => {
+  const data = extractLetterData(manifest(), 70);
+  const plain = buildExceptionLetter({ data, stepsTaken: "Called them.", agencyName: "Virginia DEQ", senderEmail: "me@acme.test" });
+  assert.ok(!plain.text.includes("Copy:") && !plain.text.includes("NOTE FROM THE SENDER"));
+  assert.match(plain.text, /^To: Virginia DEQ\n/);
+  const full = buildExceptionLetter({
+    data,
+    stepsTaken: "Called them.",
+    agencyName: "Virginia DEQ",
+    senderEmail: "me@acme.test",
+    copies: copyList(data, true, true),
+    note: "  Please call me at 804-555-0100.  ",
+  });
+  assert.match(full.text, /Copy: Designated facility: Facility \(East\); Transporter: Haul & Co/);
+  assert.match(full.text, /NOTE FROM THE SENDER\nPlease call me at 804-555-0100\.\n/);
+  assert.ok(full.text.indexOf("Called them.") < full.text.indexOf("NOTE FROM THE SENDER"));
+  assert.deepEqual(copyList(data, false, false), []);
+});
+
+check("test sends count as sent while test mode is on, and stop counting once it is off", () => {
+  const rows = [{ id: 1, test_mode: true }, { id: 2, test_mode: false }];
+  assert.equal(countsAsSent(rows, true).length, 2);
+  assert.deepEqual(countsAsSent(rows, false).map((r) => r.id), [2]);
+  assert.equal(countsAsSent([{ id: 3, test_mode: true }], false).length, 0);
 });
 
 check("parties carry the RCRAInfo contact email for prefill", () => {

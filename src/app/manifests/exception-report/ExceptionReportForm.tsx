@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { sendExceptionReportAction, type ExceptionReportDraft } from "@/app/actions/exceptionReportActions";
-import { buildExceptionLetter } from "@/lib/exceptionReport/letter";
+import { buildExceptionLetter, copyList } from "@/lib/exceptionReport/letter";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -16,13 +16,24 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
   const [transporterEmails, setTransporterEmails] = useState<Record<string, string>>(
     Object.fromEntries(draft.transporters.map((t) => [t.epaSiteId, t.email ?? ""]))
   );
+  const [copyFacility, setCopyFacility] = useState(false);
+  const [copyTransporter, setCopyTransporter] = useState(false);
+  const [note, setNote] = useState("");
   const [resend, setResend] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const letter = useMemo(
-    () => buildExceptionLetter({ data, stepsTaken, agencyName: draft.agencyName, senderEmail: draft.userEmail }),
-    [data, stepsTaken, draft.agencyName, draft.userEmail]
+    () =>
+      buildExceptionLetter({
+        data,
+        stepsTaken,
+        agencyName: draft.agencyName,
+        senderEmail: draft.userEmail,
+        copies: copyList(data, copyFacility, copyTransporter),
+        note,
+      }),
+    [data, stepsTaken, draft.agencyName, draft.userEmail, copyFacility, copyTransporter, note]
   );
 
   const alreadySent = !!draft.previouslySent;
@@ -37,6 +48,9 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
         stepsTaken,
         agencyEmail,
         facilityEmail,
+        copyFacility,
+        copyTransporter,
+        note,
         transporterEmails: draft.transporters.map((t) => ({ epaSiteId: t.epaSiteId, email: transporterEmails[t.epaSiteId] ?? "" })),
         resend: alreadySent,
       });
@@ -45,7 +59,7 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
           ? {
               ok: true,
               message: res.testMode
-                ? `TEST email sent ${new Date(res.sentAt).toLocaleString()} to ${res.deliveredTo.join(", ")} only (CC: you). Nothing went to the real recipients, and the manifest is not marked as sent.${res.warning ? " " + res.warning : ""}`
+                ? `TEST email sent ${new Date(res.sentAt).toLocaleString()} to ${res.deliveredTo.join(", ")} only (CC: you). Nothing went to the real recipients. The manifest is marked as sent for this test.${res.warning ? " " + res.warning : ""}`
                 : `Sent ${new Date(res.sentAt).toLocaleString()}.${res.warning ? " " + res.warning : ""}`,
             }
           : { ok: false, message: res.error }
@@ -78,7 +92,7 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
           <p className="text-sm font-semibold text-red-700">Test mode is on.</p>
           <p className="mt-1 text-sm text-gray-700">
             {draft.testAddress
-              ? `This letter will be delivered only to ${draft.testAddress} (you are CC'd). The agency, facility and transporter addresses below are not emailed; they are listed at the top of the test email instead.`
+              ? `This letter will be delivered only to ${draft.testAddress} (you are CC'd). The agency and any copies you tick below are not emailed; they are listed at the top of the test email instead. A test send marks the manifest as sent.`
               : "No test address is saved, so nothing can be sent until an admin sets one on the Admin page."}
           </p>
         </Card>
@@ -87,7 +101,7 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
       {alreadySent && (
         <Card className="p-4">
           <p className="text-sm text-gray-700">
-            ✔ An exception report letter was already sent on {new Date(draft.previouslySent!.sentAt).toLocaleString()} to{" "}
+            ✔ An exception report letter was already sent{draft.previouslySent!.testMode ? " (test mode)" : ""} on {new Date(draft.previouslySent!.sentAt).toLocaleString()} to{" "}
             {(draft.previouslySent!.recipients.deliveredTo?.length
               ? draft.previouslySent!.recipients.deliveredTo
               : [draft.previouslySent!.recipients.agency, draft.previouslySent!.recipients.facility].filter(Boolean)
@@ -107,7 +121,7 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
           <Input
             id="agencyEmail"
             type="email"
-            label={`State agency${draft.agencyName ? ` (${draft.agencyName})` : draft.stateCode ? ` (${draft.stateCode})` : ""}`}
+            label={`State agency${draft.agencyName ? ` (${draft.agencyName})` : draft.stateCode ? ` (${draft.stateCode})` : ""} (the letter goes to this address)`}
             value={agencyEmail}
             onChange={(e) => setAgencyEmail(e.target.value)}
             hint={
@@ -117,29 +131,60 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
             }
             disabled={locked || sentNow}
           />
-          <Input
-            id="facilityEmail"
-            type="email"
-            label={`Designated facility (${data.facility.name})`}
-            value={facilityEmail}
-            onChange={(e) => setFacilityEmail(e.target.value)}
-            hint={draft.facilityEmail ? "From the email on file in RCRAInfo." : "RCRAInfo has no email on file for this facility. Type it here."}
-            disabled={locked || sentNow}
-          />
-          {draft.transporters.map((t) => (
-            <Input
-              key={t.epaSiteId}
-              id={`transporter-${t.epaSiteId}`}
-              type="email"
-              label={`Transporter (${t.name}), optional`}
-              value={transporterEmails[t.epaSiteId] ?? ""}
-              onChange={(e) => setTransporterEmails((prev) => ({ ...prev, [t.epaSiteId]: e.target.value }))}
-              hint={t.email ? "From the saved default or the email on file." : "No email on file. Leave blank to skip this transporter."}
-              disabled={locked || sentNow}
-            />
-          ))}
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+              <input
+                type="checkbox"
+                checked={copyFacility}
+                onChange={(e) => setCopyFacility(e.target.checked)}
+                disabled={locked || sentNow}
+              />
+              Copy the disposal facility (TSDF)
+            </label>
+            {copyFacility && (
+              <div className="mt-2 pl-6">
+                <Input
+                  id="facilityEmail"
+                  type="email"
+                  label={`Email for ${data.facility.name}`}
+                  value={facilityEmail}
+                  onChange={(e) => setFacilityEmail(e.target.value)}
+                  hint={draft.facilityEmail ? "From the saved default or the email on file in RCRAInfo." : "No email on file for this facility. Type it here."}
+                  disabled={locked || sentNow}
+                />
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+              <input
+                type="checkbox"
+                checked={copyTransporter}
+                onChange={(e) => setCopyTransporter(e.target.checked)}
+                disabled={locked || sentNow}
+              />
+              Copy the transporter of record
+            </label>
+            {copyTransporter && (
+              <div className="mt-2 flex flex-col gap-3 pl-6">
+                {draft.transporters.length === 0 && <p className="text-sm text-gray-600">No transporter is listed on this manifest.</p>}
+                {draft.transporters.map((t) => (
+                  <Input
+                    key={t.epaSiteId}
+                    id={`transporter-${t.epaSiteId}`}
+                    type="email"
+                    label={`Email for ${t.name}`}
+                    value={transporterEmails[t.epaSiteId] ?? ""}
+                    onChange={(e) => setTransporterEmails((prev) => ({ ...prev, [t.epaSiteId]: e.target.value }))}
+                    hint={t.email ? "From the saved default or the email on file." : "No email on file. Type it here."}
+                    disabled={locked || sentNow}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
           <p className="text-sm text-gray-600">
-            CC: <strong>{draft.userEmail}</strong> (you). Replies go to you.
+            CC: <strong>{draft.userEmail}</strong> (you), plus anyone you ticked above. Replies go to you.
           </p>
         </div>
       </Card>
@@ -152,6 +197,19 @@ export function ExceptionReportForm({ draft, resendRequested }: { draft: Excepti
           rows={5}
           maxLength={4000}
           placeholder="For example: who you contacted (transporter, facility), when, and what they said."
+          disabled={locked || sentNow}
+          className="mt-3 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-blue focus:outline-none focus:ring-1 focus:ring-brand-blue"
+        />
+      </Card>
+
+      <Card className="p-5">
+        <h2 className="text-lg font-bold text-brand-navy">Your note (optional)</h2>
+        <p className="mt-1 text-sm text-gray-600">Anything else you want in the letter. It is added as you type it.</p>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={4}
+          maxLength={2000}
           disabled={locked || sentNow}
           className="mt-3 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-blue focus:outline-none focus:ring-1 focus:ring-brand-blue"
         />

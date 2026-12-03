@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { FAIL_CLOSED_SETTINGS, type ExceptionSettings } from "@/lib/exceptionReport/recipients";
+import { FAIL_CLOSED_SETTINGS, countsAsSent, type ExceptionSettings } from "@/lib/exceptionReport/recipients";
 
 export interface ExceptionAgency {
   stateCode: string;
@@ -10,6 +10,8 @@ export interface ExceptionAgency {
 export interface SentExceptionReport {
   epaMtn: string;
   sentAt: string;
+  /** True when it was sent in test mode (only the test address got it). */
+  testMode: boolean;
   recipients: {
     agency?: string | null;
     facility?: string | null;
@@ -102,31 +104,31 @@ export async function upsertExceptionAgency(
 
 /** Newest sent letter per manifest for this user (a resend adds a row; the newest wins). */
 export async function getLatestSentByMtn(supabase: SupabaseClient, userId: string): Promise<Map<string, SentExceptionReport>> {
+  const settings = await getExceptionSettings(supabase);
   const { data } = await supabase
     .from("exception_reports")
-    .select("epa_mtn, sent_at, recipients")
+    .select("epa_mtn, sent_at, recipients, test_mode")
     .eq("user_id", userId)
-    .eq("test_mode", false)
     .order("sent_at", { ascending: false })
     .limit(1000);
   const out = new Map<string, SentExceptionReport>();
-  for (const r of data ?? []) {
-    if (!out.has(r.epa_mtn)) out.set(r.epa_mtn, { epaMtn: r.epa_mtn, sentAt: r.sent_at, recipients: r.recipients });
+  for (const r of countsAsSent(data ?? [], settings.testMode)) {
+    if (!out.has(r.epa_mtn)) out.set(r.epa_mtn, { epaMtn: r.epa_mtn, sentAt: r.sent_at, recipients: r.recipients, testMode: !!r.test_mode });
   }
   return out;
 }
 
 export async function getLatestSent(supabase: SupabaseClient, userId: string, mtn: string): Promise<SentExceptionReport | null> {
+  const settings = await getExceptionSettings(supabase);
   const { data } = await supabase
     .from("exception_reports")
-    .select("epa_mtn, sent_at, recipients")
+    .select("epa_mtn, sent_at, recipients, test_mode")
     .eq("user_id", userId)
     .eq("epa_mtn", mtn)
-    .eq("test_mode", false)
     .order("sent_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data ? { epaMtn: data.epa_mtn, sentAt: data.sent_at, recipients: data.recipients } : null;
+    .limit(200);
+  const r = countsAsSent(data ?? [], settings.testMode)[0];
+  return r ? { epaMtn: r.epa_mtn, sentAt: r.sent_at, recipients: r.recipients, testMode: !!r.test_mode } : null;
 }
 
 export async function recordSentExceptionReport(

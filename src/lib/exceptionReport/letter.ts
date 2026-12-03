@@ -120,14 +120,26 @@ export function isValidEmail(value: string): boolean {
   return value.length <= 254 && EMAIL_RE.test(value);
 }
 
+/** The "Copy:" line of the letter, shared by the review screen's preview and the send action. */
+export function copyList(data: ExceptionLetterData, copyFacility: boolean, copyTransporter: boolean): string[] {
+  return [
+    ...(copyFacility ? [`Designated facility: ${data.facility.name}`] : []),
+    ...(copyTransporter ? data.transporters.map((t) => `Transporter: ${t.name}`) : []),
+  ];
+}
+
 export interface BuildLetterInput {
   data: ExceptionLetterData;
   stepsTaken: string;
   agencyName: string | null;
   senderEmail: string;
+  /** Who is copied, e.g. "Designated facility: ACME TSDF". Empty when only the agency receives it. */
+  copies?: string[];
+  /** The sender's own free-text note, added to the letter as written. */
+  note?: string;
 }
 
-export function buildExceptionLetter({ data, stepsTaken, agencyName, senderEmail }: BuildLetterInput): {
+export function buildExceptionLetter({ data, stepsTaken, agencyName, senderEmail, copies = [], note = "" }: BuildLetterInput): {
   subject: string;
   text: string;
 } {
@@ -156,7 +168,8 @@ export function buildExceptionLetter({ data, stepsTaken, agencyName, senderEmail
 
   const subject = `Exception report: signed copy of manifest ${d.mtn} not received`;
   const text = [
-    `To: ${[agencyName, d.facility.name].filter(Boolean).join(" and ")}`,
+    `To: ${agencyName || "State environmental agency"}`,
+    ...(copies.length ? [`Copy: ${copies.join("; ")}`] : []),
     "",
     `RE: Exception report notice, manifest tracking number ${d.mtn}`,
     "",
@@ -176,6 +189,7 @@ export function buildExceptionLetter({ data, stepsTaken, agencyName, senderEmail
     "WHAT HAS BEEN DONE TO TRACK THE SHIPMENT",
     steps,
     "",
+    ...(note.trim() ? ["NOTE FROM THE SENDER", note.trim(), ""] : []),
     "REQUEST TO THE DESIGNATED FACILITY",
     `We ask ${d.facility.name} to send us the signed copy of this manifest, or to tell us its status ` +
       `(received, rejected or not received), as soon as possible.`,

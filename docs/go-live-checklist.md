@@ -6,8 +6,11 @@ Items here are things that must be done by a person at launch. Add to it; don't 
 
 The feature ships in TEST MODE. While test mode is on, every exception letter goes only to the test address
 (Admin page > "Exception report delivery"), with the signed-in user CC'd and the manifest PDF attached. The real
-agency, facility and transporter addresses are listed in a banner at the top of the test email. Test sends are
-saved but do not mark the manifest "Exception report sent".
+agency, facility and transporter addresses are listed in a banner at the top of the test email. The agency is the
+default recipient; the facility and the transporter are copied only when the sender ticks the checkbox. While test
+mode is on, a test send marks the manifest "Exception report sent" (so the button goes away). When test mode is
+switched off, those test sends stop counting automatically (they stay in the table, flagged test_mode), so a real
+letter can still be sent for the same manifests.
 
 Before launch:
 

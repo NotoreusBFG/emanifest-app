@@ -10,6 +10,7 @@ import { sendEmailWithOptions, EmailNotConfiguredError } from "@/lib/email/resen
 import {
   buildExceptionLetter,
   extractLetterData,
+  copyList,
   getManifestSignDates,
   type ExceptionLetterData,
 } from "@/lib/exceptionReport/letter";
@@ -126,8 +127,14 @@ export type SendExceptionReportInput = {
   stepsTaken: string;
   agencyEmail: string;
   facilityEmail: string;
-  /** Optional per-transporter emails; only reach the transporter once test mode is off. */
+  /** "Copy the disposal facility (TSDF)" ticked. Unticked means the facility is not copied. */
+  copyFacility: boolean;
+  /** "Copy the transporter of record" ticked. Unticked means no transporter is copied. */
+  copyTransporter: boolean;
+  /** Per-transporter emails, used only when copyTransporter is true. */
   transporterEmails: { epaSiteId: string; email: string }[];
+  /** The sender's own note, added to the letter. */
+  note: string;
   /** Must be true to send again after one has already gone out. */
   resend: boolean;
 };
@@ -142,6 +149,8 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
   const facilityEmail = String(input.facilityEmail ?? "").trim();
 
   if (!stepsTaken) return { success: false, error: "Describe what has been done to track the shipment before sending." };
+  const note = String(input.note ?? "").trim();
+  if (note.length > 2000) return { success: false, error: "Your note is too long (2000 characters max)." };
   if (stepsTaken.length > 4000) return { success: false, error: "The steps taken text is too long (4000 characters max)." };
 
   const loaded = await loadDueManifest(String(input.mtn ?? "").trim());
@@ -161,10 +170,23 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
   const typed = new Map((Array.isArray(input.transporterEmails) ? input.transporterEmails : []).map((t) => [String(t.epaSiteId), String(t.email ?? "")]));
   const transporters = data.transporters.map((t) => ({ name: t.name, email: typed.get(t.epaSiteId) ?? "" }));
 
-  const delivery = resolveDelivery(settings, { agency: agencyEmail, facility: facilityEmail, transporters }, user.email);
+  const copyFacility = input.copyFacility === true;
+  const copyTransporter = input.copyTransporter === true;
+  const delivery = resolveDelivery(
+    settings,
+    { agency: agencyEmail, copyFacility, facility: facilityEmail, copyTransporter, transporters },
+    user.email
+  );
   if (!delivery.ok) return { success: false, error: delivery.error };
 
-  const letter = buildExceptionLetter({ data, stepsTaken, agencyName: agency?.agencyName ?? null, senderEmail: user.email });
+  const letter = buildExceptionLetter({
+    data,
+    stepsTaken,
+    agencyName: agency?.agencyName ?? null,
+    senderEmail: user.email,
+    copies: copyList(data, copyFacility, copyTransporter),
+    note,
+  });
   const subject = delivery.subjectPrefix + letter.subject;
   const body = delivery.banner + letter.text;
   const pdf = buildManifestCopyPdf(data);
@@ -190,8 +212,8 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
     epaMtn: data.mtn,
     recipients: {
       agency: agencyEmail || null,
-      facility: facilityEmail || null,
-      transporters: transporters.map((t) => t.email).filter(Boolean),
+      facility: copyFacility ? facilityEmail || null : null,
+      transporters: copyTransporter ? transporters.map((t) => t.email).filter(Boolean) : [],
       cc: delivery.cc,
       deliveredTo: delivery.to,
     },

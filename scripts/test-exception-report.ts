@@ -37,10 +37,16 @@ function manifest(partial: Record<string, unknown> = {}): Manifest {
       {
         lineNumber: 1,
         dotHazardous: true,
-        wasteDescription: "Spent solvent – “xylene” (50% ) \\ test",
+        // no wasteDescription: RCRAInfo omits it from hazardous lines on read-back
         quantity: { quantity: 55, unitOfMeasurement: { code: "G", description: "Gallons" } },
         dotInformation: { printedDotInformation: "UN1993, Waste flammable liquids, n.o.s., 3, PG II", idNumber: { code: "UN1993" } },
         hazardousWaste: { federalWasteCodes: [{ code: "D001" }, { code: "F003" }] },
+      },
+      {
+        lineNumber: 2,
+        dotHazardous: false,
+        wasteDescription: "Non-hazardous oily water",
+        quantity: { quantity: 200, unitOfMeasurement: { code: "P", description: "Pounds" } },
       },
     ],
     ...partial,
@@ -85,7 +91,7 @@ check("letter has the required content and uses the facility email on file (trim
     "Acme (Plating) Co.",
     "Haul & Co",
     "Facility (East)",
-    "Line 1: Spent solvent",
+    "Line 1: UN1993, Waste flammable liquids",
     "UN1993",
     "D001, F003",
     "Called Haul & Co on 12/1",
@@ -98,6 +104,33 @@ check("letter has the required content and uses the facility email on file (trim
   assert.ok(!/@gov|\.gov/.test(text), "no agency address may be hard-coded in the letter");
   const empty = buildExceptionLetter({ data, stepsTaken: "  ", agencyName: null, senderEmail: "me@acme.test" });
   assert.match(empty.text, /\[Describe what you have done/);
+});
+
+/** Text of a PDF via pdftotext, or the raw bytes when poppler is not installed. */
+function pdfText(pdf: Buffer): string {
+  const file = join(mkdtempSync(join(tmpdir(), "exc-pdf-")), "m.pdf");
+  writeFileSync(file, pdf);
+  const out = spawnSync("pdftotext", [file, "-"], { encoding: "utf8" });
+  return out.status === 0 ? out.stdout : pdf.toString("latin1");
+}
+
+check("waste names: no 'undefined'; DOT description once on a hazardous line, wasteDescription on a non-hazardous one", () => {
+  const data = extractLetterData(manifest(), 70);
+  const { text } = buildExceptionLetter({ data, stepsTaken: "Called them.", agencyName: null, senderEmail: "me@acme.test" });
+  const dot = "UN1993, Waste flammable liquids, n.o.s., 3, PG II";
+  for (const [where, out] of [["letter", text], ["PDF", pdfText(buildManifestCopyPdf(data))]] as const) {
+    assert.ok(!out.includes("undefined"), `${where} contains "undefined"`);
+    assert.equal(out.split(dot).length - 1, 1, `${where}: DOT description should appear exactly once`);
+    assert.ok(out.includes(`Line 1: ${dot}`), `${where}: line 1 should be named by its DOT description`);
+    assert.ok(out.includes("Line 2: Non-hazardous oily water"), `${where}: line 2 should show its wasteDescription`);
+  }
+  // blank values fall through to the next choice; a DOT line is kept only when it differs
+  const blank = extractLetterData(
+    manifest({ wastes: [{ lineNumber: 3, wasteDescription: "  ", dotInformation: { printedDotInformation: " " } }] }),
+    70
+  );
+  assert.equal(blank.wasteLines[0].description, "Waste line 3");
+  assert.equal(blank.wasteLines[0].dot, null);
 });
 
 check("email validation", () => {

@@ -141,7 +141,7 @@ export function buildManifestCopyPdf(d: ExceptionLetterData, generatedAt: Date =
   for (const w of d.wasteLines) {
     rows.push({ text: `Line ${w.lineNumber}: ${w.description}`, bold: true, gap: 4 });
     if (w.quantity) rows.push({ text: `Quantity: ${w.quantity}` });
-    if (w.dot) rows.push({ text: `DOT description: ${w.dot}` });
+    if (w.dot && w.dot !== w.description) rows.push({ text: `DOT description: ${w.dot}` });
     if (w.wasteCodes) rows.push({ text: `Waste codes: ${w.wasteCodes}` });
   }
   return renderRows(rows);

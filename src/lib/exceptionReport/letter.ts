@@ -92,11 +92,14 @@ export function extractLetterData(manifest: Manifest, daysElapsed: number): Exce
       .map((c) => c.code)
       .filter(Boolean);
     const unit = w.quantity?.unitOfMeasurement;
+    // RCRAInfo drops wasteDescription from hazardous lines on read-back (see
+    // MANIFEST_SCHEMA.md), so the printed DOT description comes first.
+    const dot = w.dotInformation?.printedDotInformation?.trim() || null;
     return {
       lineNumber: w.lineNumber,
-      description: w.wasteDescription,
+      description: dot || w.wasteDescription?.trim() || `Waste line ${w.lineNumber}`,
       quantity: w.quantity ? `${w.quantity.quantity} ${unit?.description ?? unit?.code ?? ""}`.trim() : "",
-      dot: w.dotInformation?.printedDotInformation ?? null,
+      dot,
       wasteCodes: codes.length ? codes.join(", ") : null,
     };
   });
@@ -157,7 +160,7 @@ export function buildExceptionLetter({ data, stepsTaken, agencyName, senderEmail
           [
             `  Line ${w.lineNumber}: ${w.description}`,
             w.quantity ? `    Quantity: ${w.quantity}` : null,
-            w.dot ? `    DOT description: ${w.dot}` : null,
+            w.dot && w.dot !== w.description ? `    DOT description: ${w.dot}` : null,
             w.wasteCodes ? `    Waste codes: ${w.wasteCodes}` : null,
           ]
             .filter(Boolean)

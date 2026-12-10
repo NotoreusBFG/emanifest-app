@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { RcrainfoClient } from "@/lib/rcrainfo/client";
+import { getRcrainfoEnvironment } from "@/lib/rcrainfo/environment";
 import { formatRcrainfoError } from "@/lib/rcrainfo/formatError";
 import { buildWasteLinesFromFormData } from "@/lib/rcrainfo/buildManifestInput";
 import { timingSafeCompareCode } from "@/lib/verificationCode";
@@ -37,7 +38,7 @@ import type { LabPack, LabPackJob } from "@/lib/labPack/types";
 
 function clientFor(credentials: { apiId: string; apiKey: string }) {
   return new RcrainfoClient({
-    environment: (process.env.RCRAINFO_ENV as "preprod" | "prod") ?? "preprod",
+    environment: getRcrainfoEnvironment(),
     credentials,
   });
 }

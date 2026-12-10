@@ -14,9 +14,15 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { SendForSignature } from "@/components/SendForSignature";
+import { getExceptionSettings, getLatestSentByMtn, listStateLetterStates } from "@/services/exceptionReportRepository";
+import { listFollowups, summarizeFollowups, type FollowupRow } from "@/services/followupRepository";
+import { FacilityFollowup } from "@/app/manifests/FacilityFollowup";
+import { isAdminEmail } from "@/lib/admin";
+import { letterAccess } from "@/lib/exceptionReport/recipients";
+import { manualStageFor } from "@/lib/exceptionReport/followup";
 import { AccountStatusCard } from "@/components/AccountStatusCard";
 import { deriveManifestBadge } from "@/lib/manifestStatusBadge";
-import { getExceptionReportAlert } from "@/lib/exceptionReportTiming";
+import { exceptionClockDays, getExceptionReportAlert } from "@/lib/exceptionReportTiming";
 import { formatElapsedHours, getTransporterTimingInfo, TRANSPORTER_TIMING_COLOR } from "@/lib/transporterTiming";
 
 /**
@@ -50,6 +56,7 @@ export default async function DashboardPage({
   // those only ever run against what's actually being shown -- cheaper,
   // not just fewer rows rendered.
   const manifests = siteFilter ? allManifests.filter((m) => m.generator_epa_site_id === siteFilter) : allManifests;
+  const sentExceptionReports = user ? await getLatestSentByMtn(supabase, user.id) : new Map();
 
   // Both batched (one query each, not one per row) so the dashboard stays
   // fast and local-only regardless of list length -- see each function's
@@ -67,6 +74,17 @@ export default async function DashboardPage({
     ? await listGeneratorSignInfoByMtn(supabase, manifests.map((m) => m.epa_mtn))
     : {};
   const onboardingProgress = effectiveUserId ? await getOnboardingProgress(supabase, effectiveUserId) : null;
+  const exceptionSettings = await getExceptionSettings(supabase);
+  const letterStates = user ? await listStateLetterStates(supabase) : new Set<string>();
+  const isAdmin = isAdminEmail(user?.email);
+  // A failed read must not take the dashboard down.
+  const followups = user ? await listFollowups(supabase, user.id).catch((): FollowupRow[] => []) : [];
+  const datesOf = (m: (typeof manifests)[number]) => ({
+    generatorSignedAt: m.generator_signed_at,
+    firstTransporterSignedAt: m.first_transporter_signed_at,
+    transporterSignedAt: m.transporter_signed_at,
+    facilitySignedAt: m.facility_signed_at,
+  });
 
   const receivedCount = manifests.filter(
     (m) => deriveManifestBadge(m.generator_signed_at, m.transporter_signed_at, m.facility_signed_at)?.variant === "received"
@@ -78,7 +96,7 @@ export default async function DashboardPage({
   const exceptionAlerts = allManifests
     .map((m) => ({
       mtn: m.epa_mtn,
-      alert: getExceptionReportAlert(m.generator_signed_at, m.transporter_signed_at, m.facility_signed_at, m.epa_status),
+      alert: getExceptionReportAlert(datesOf(m), m.epa_status),
     }))
     .filter((x): x is { mtn: string; alert: NonNullable<typeof x.alert> } => x.alert !== null);
   const filingDueCount = exceptionAlerts.filter((x) => x.alert.stage === "file").length;
@@ -178,12 +196,10 @@ export default async function DashboardPage({
             const driverInfo = driverSignInfoByMtn[m.epa_mtn];
             const generatorInfo = generatorSignInfoByMtn[m.epa_mtn];
             const mmin = decryptMmin(m.mmin_encrypted);
-            const exceptionAlert = getExceptionReportAlert(
-              m.generator_signed_at,
-              m.transporter_signed_at,
-              m.facility_signed_at,
-              m.epa_status
-            );
+            const exceptionAlert = getExceptionReportAlert(datesOf(m), m.epa_status);
+            const clockDays = exceptionClockDays(datesOf(m), m.epa_status);
+            const letter = letterAccess(letterStates.has(m.generator_state ?? ""), isAdmin, exceptionSettings.testMode);
+            const sentLetter = sentExceptionReports.get(m.epa_mtn);
 
             return (
               <Card key={m.id} className="p-4">
@@ -273,6 +289,36 @@ export default async function DashboardPage({
                         ⚠ {exceptionAlert.label}
                       </span>
                     )}
+                    {exceptionAlert?.stage === "file" && (
+                      <>
+                        <Link
+                          href={`/manifests/exception-memo?mtn=${encodeURIComponent(m.epa_mtn)}`}
+                          className="rounded px-2 py-1 text-xs font-semibold text-white hover:opacity-90"
+                          style={{ background: "#c0392b" }}
+                        >
+                          Print exception memo
+                        </Link>
+                        {sentLetter && (
+                          <span className="text-xs font-semibold" style={{ color: "#2e7d32" }}>
+                            ✔ Exception report sent {new Date(sentLetter.sentAt).toLocaleDateString()}
+                          </span>
+                        )}
+                        {letter !== "off" && (
+                          <Link
+                            href={`/manifests/exception-report?mtn=${encodeURIComponent(m.epa_mtn)}${sentLetter ? "&resend=1" : ""}`}
+                            className="text-xs font-semibold text-brand-blue underline"
+                          >
+                            {sentLetter ? "Resend letter" : "Email a letter to the state agency"}
+                            {letter === "admin-test" ? " (Off for this state)" : ""}
+                          </Link>
+                        )}
+                      </>
+                    )}
+                    <FacilityFollowup
+                      mtn={m.epa_mtn}
+                      history={summarizeFollowups(followups.filter((f) => f.epaMtn === m.epa_mtn), exceptionSettings.testMode)}
+                      canSend={clockDays !== null && manualStageFor(clockDays) !== null}
+                    />
                     {ldrNotice ? (
                       <Link
                         href={`/ldr/${ldrNotice.id}`}

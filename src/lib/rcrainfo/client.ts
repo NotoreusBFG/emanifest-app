@@ -35,7 +35,8 @@ import type {
   SiteSearchParams,
   SiteSearchResponse,
 } from "./types";
-import { RcrainfoApiError } from "./types";
+import { RcrainfoApiError, RcrainfoConfigError } from "./types";
+import { createHash } from "node:crypto";
 import { extractBoundary, parseMultipartMixed, type MultipartOutputPart } from "./parse-multipart";
 
 const BASE_URLS: Record<RcrainfoEnvironment, string> = {
@@ -48,6 +49,60 @@ const BASE_URLS: Record<RcrainfoEnvironment, string> = {
 /** Refresh this many ms before actual expiration, to avoid edge-of-window failures. */
 const TOKEN_REFRESH_SKEW_MS = 60_000;
 
+/* -------------------------------------------------------------------------
+ * Shared sign-in state (per server instance)
+ *
+ * Every server action builds a brand-new RcrainfoClient, so a token cached on
+ * the client object was thrown away after each request and every click made a
+ * fresh sign-in call to EPA. EPA locks an API ID after three failed sign-ins
+ * (E_SecurityApiIdLocked), so a bad key was one page of clicks away from a
+ * lock. State lives at module level instead, keyed by environment + API ID +
+ * a hash of the key (so saving a new key starts clean, and the key itself is
+ * never stored):
+ *   - tokens: reused until about a minute before they expire;
+ *   - inflight: concurrent requests share one sign-in call;
+ *   - blocks: after EPA rejects the credentials we replay that answer from
+ *     memory instead of calling EPA again (60 min for a lock, 10 min for any
+ *     other credential rejection). Network errors and plain 5xx never block.
+ * Serverless caveat: this is per warm instance, not global; each instance can
+ * make at most one more failed call before it learns.
+ * ---------------------------------------------------------------------- */
+const LOCKED_BLOCK_MS = 60 * 60_000;
+const AUTH_REJECTED_BLOCK_MS = 10 * 60_000;
+const FALLBACK_TOKEN_TTL_MS = 10 * 60_000;
+
+interface AuthBlock {
+  until: number;
+  status: number;
+  body: unknown;
+}
+
+const sharedTokens = new Map<string, CachedToken>();
+const inflightAuth = new Map<string, Promise<CachedToken>>();
+const authBlocks = new Map<string, AuthBlock>();
+
+/** Test hook: forget every cached token, in-flight sign-in and block. */
+export function resetRcrainfoAuthState(): void {
+  sharedTokens.clear();
+  inflightAuth.clear();
+  authBlocks.clear();
+}
+
+function errorCode(body: unknown): string {
+  const code = (body as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code.toLowerCase() : "";
+}
+
+/** True when EPA says the API ID is locked (their docs spell it E_SecurityApiIDLocked). */
+export function isApiIdLocked(body: unknown): boolean {
+  return errorCode(body) === "e_securityapiidlocked";
+}
+
+/** True when EPA rejected the credentials themselves, as opposed to a transient failure. */
+function isAuthRejection(status: number, body: unknown): boolean {
+  return status === 401 || status === 403 || errorCode(body).startsWith("e_security");
+}
+
 export interface RcrainfoClientOptions {
   environment: RcrainfoEnvironment;
   credentials: RcrainfoCredentials;
@@ -56,23 +111,61 @@ export interface RcrainfoClientOptions {
 export class RcrainfoClient {
   private readonly baseUrl: string;
   private readonly credentials: RcrainfoCredentials;
-  private cachedToken: CachedToken | null = null;
+  private readonly environment: RcrainfoEnvironment;
+  private readonly cacheKey: string;
 
   constructor(options: RcrainfoClientOptions) {
-    this.baseUrl = BASE_URLS[options.environment];
+    const baseUrl = BASE_URLS[options.environment];
+    if (!baseUrl) {
+      throw new RcrainfoConfigError(`Unknown RCRAInfo environment "${String(options.environment)}".`);
+    }
+    this.baseUrl = baseUrl;
+    this.environment = options.environment;
     this.credentials = options.credentials;
+    const keyHash = createHash("sha256").update(options.credentials.apiKey ?? "").digest("hex").slice(0, 16);
+    this.cacheKey = `${options.environment}|${options.credentials.apiId}|${keyHash}`;
   }
 
   /**
-   * Returns a valid bearer token, fetching a new one if we don't have one
-   * cached or the cached one is about to expire.
+   * Returns a valid bearer token. Reuses the shared cached one, replays a
+   * recent credential rejection instead of calling EPA again, and otherwise
+   * signs in once (concurrent callers share the call).
    */
   private async getToken(): Promise<string> {
+    return (await this.getTokenInfo()).token;
+  }
+
+  /** `fresh` is true when this call just signed in (so a 401 afterwards is not a stale-token problem). */
+  private async getTokenInfo(): Promise<{ token: string; fresh: boolean }> {
     const now = Date.now();
-    if (this.cachedToken && this.cachedToken.expiresAt - TOKEN_REFRESH_SKEW_MS > now) {
-      return this.cachedToken.token;
+    const cached = sharedTokens.get(this.cacheKey);
+    if (cached && cached.expiresAt - TOKEN_REFRESH_SKEW_MS > now) {
+      return { token: cached.token, fresh: false };
     }
 
+    const block = authBlocks.get(this.cacheKey);
+    if (block) {
+      if (block.until > now) {
+        throw new RcrainfoApiError(
+          `RCRAInfo auth skipped: credentials were rejected recently (status ${block.status})`,
+          block.status,
+          block.body,
+          { environment: this.environment, authStage: true, blocked: true, retryAfter: block.until }
+        );
+      }
+      authBlocks.delete(this.cacheKey);
+    }
+
+    let pending = inflightAuth.get(this.cacheKey);
+    if (!pending) {
+      pending = this.authenticate().finally(() => inflightAuth.delete(this.cacheKey));
+      inflightAuth.set(this.cacheKey, pending);
+    }
+    const token = await pending;
+    return { token: token.token, fresh: true };
+  }
+
+  private async authenticate(): Promise<CachedToken> {
     const { apiId, apiKey } = this.credentials;
     const url = `${this.baseUrl}/auth/${encodeURIComponent(apiId)}/${encodeURIComponent(apiKey)}`;
 
@@ -83,19 +176,27 @@ export class RcrainfoClient {
 
     if (!res.ok) {
       const body = await safeJson(res);
-      throw new RcrainfoApiError(
-        `RCRAInfo auth failed with status ${res.status}`,
-        res.status,
-        body
-      );
+      if (isAuthRejection(res.status, body)) {
+        authBlocks.set(this.cacheKey, {
+          until: Date.now() + (isApiIdLocked(body) ? LOCKED_BLOCK_MS : AUTH_REJECTED_BLOCK_MS),
+          status: res.status,
+          body,
+        });
+      }
+      throw new RcrainfoApiError(`RCRAInfo auth failed with status ${res.status}`, res.status, body, {
+        environment: this.environment,
+        authStage: true,
+      });
     }
 
     const data = (await res.json()) as AuthTokenResponse;
-    this.cachedToken = {
+    const parsed = new Date(data.expiration).getTime();
+    const token: CachedToken = {
       token: data.token,
-      expiresAt: new Date(data.expiration).getTime(),
+      expiresAt: Number.isFinite(parsed) ? parsed : Date.now() + FALLBACK_TOKEN_TTL_MS,
     };
-    return this.cachedToken.token;
+    sharedTokens.set(this.cacheKey, token);
+    return token;
   }
 
   /**
@@ -107,7 +208,7 @@ export class RcrainfoClient {
     init: RequestInit = {},
     _isRetry = false
   ): Promise<T> {
-    const token = await this.getToken();
+    const { token, fresh } = await this.getTokenInfo();
     const res = await fetch(`${this.baseUrl}${path}`, {
       ...init,
       headers: {
@@ -118,8 +219,10 @@ export class RcrainfoClient {
       },
     });
 
-    if (res.status === 401 && !_isRetry) {
-      this.cachedToken = null; // force a fresh token
+    // Retry once only when a CACHED token went stale server-side. A 401 on a token we just
+    // minted is a real rejection; signing in again would just add another attempt toward EPA's lock.
+    if (res.status === 401 && !_isRetry && !fresh) {
+      sharedTokens.delete(this.cacheKey);
       return this.request<T>(path, init, true);
     }
 
@@ -128,7 +231,8 @@ export class RcrainfoClient {
       throw new RcrainfoApiError(
         `RCRAInfo request failed: ${init.method ?? "GET"} ${path} -> ${res.status}`,
         res.status,
-        body
+        body,
+        { environment: this.environment }
       );
     }
 
@@ -143,7 +247,8 @@ export class RcrainfoClient {
    * bad credentials; callers should catch and surface `.message`.
    */
   async verifyCredentials(): Promise<void> {
-    this.cachedToken = null; // force a fresh exchange, not a cached token from other credentials
+    // A cached token proves these exact credentials already worked, so no new EPA call is needed.
+    // A recent rejection is replayed (see getTokenInfo) rather than retried.
     await this.getToken();
   }
 
@@ -214,6 +319,19 @@ export class RcrainfoClient {
   }
 
   /**
+   * POST /links/emanifest — EPA's UI Link service: a URL to the manifest's page in the RCRAInfo web
+   * application (USEPA/e-manifest docs/Services/Manifest/ui-link.md). Returns null unless the answer is
+   * an https epa.gov address.
+   */
+  async getManifestViewLink(epaSiteId: string, manifestTrackingNumber: string): Promise<string | null> {
+    const body = await this.request<unknown>(`/links/emanifest`, {
+      method: "POST",
+      body: JSON.stringify({ page: "View", epaSiteId, manifestTrackingNumber }),
+    });
+    return epaLinkFrom(body);
+  }
+
+  /**
    * GET /emanifest/manifest-tracking-numbers/{siteId}
    *
    * Confirmed live against Swagger (preprod) this session. Returns a flat
@@ -259,7 +377,8 @@ export class RcrainfoClient {
       throw new RcrainfoApiError(
         `RCRAInfo manifest save failed -> ${res.status}`,
         res.status,
-        body
+        body,
+        { environment: this.environment }
       );
     }
 
@@ -306,7 +425,8 @@ export class RcrainfoClient {
       throw new RcrainfoApiError(
         `RCRAInfo manifest update failed -> ${res.status}`,
         res.status,
-        body
+        body,
+        { environment: this.environment }
       );
     }
 
@@ -337,7 +457,8 @@ export class RcrainfoClient {
       throw new RcrainfoApiError(
         `RCRAInfo manifest attachments fetch failed -> ${res.status}`,
         res.status,
-        body
+        body,
+        { environment: this.environment }
       );
     }
 
@@ -379,12 +500,28 @@ export class RcrainfoClient {
       throw new RcrainfoApiError(
         `RCRAInfo quicker-sign failed -> ${res.status}`,
         res.status,
-        body
+        body,
+        { environment: this.environment }
       );
     }
 
     return (await res.json()) as QuickerSignResult;
   }
+}
+
+/** The documented example answers with a bare URL string; accept a one-field object too. */
+export function epaLinkFrom(body: unknown): string | null {
+  const values = typeof body === "string" ? [body] : body && typeof body === "object" ? Object.values(body) : [];
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    try {
+      const url = new URL(value);
+      if (url.protocol === "https:" && url.hostname.endsWith(".epa.gov")) return url.href;
+    } catch {
+      // not a URL
+    }
+  }
+  return null;
 }
 
 async function safeJson(res: Response): Promise<unknown> {

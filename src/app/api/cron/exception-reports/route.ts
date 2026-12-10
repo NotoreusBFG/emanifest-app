@@ -20,6 +20,7 @@ type Row = {
   generator_name: string | null;
   generator_signed_at: string | null;
   transporter_signed_at: string | null;
+  first_transporter_signed_at: string | null;
   facility_signed_at: string | null;
 };
 
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
   const cutoff = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await db
     .from("manifests")
-    .select("epa_mtn, user_id, epa_status, generator_name, generator_signed_at, transporter_signed_at, facility_signed_at")
+    .select("epa_mtn, user_id, epa_status, generator_name, generator_signed_at, transporter_signed_at, first_transporter_signed_at, facility_signed_at")
     .is("facility_signed_at", null)
     .not("transporter_signed_at", "is", null)
     .lte("generator_signed_at", cutoff);
@@ -50,7 +51,13 @@ export async function GET(request: Request) {
   const due: { row: Row; stage: ExceptionReportStage; days: number }[] = [];
   for (const row of (data ?? []) as Row[]) {
     const alert = getExceptionReportAlert(
-      row.generator_signed_at, row.transporter_signed_at, row.facility_signed_at, row.epa_status
+      {
+        generatorSignedAt: row.generator_signed_at,
+        firstTransporterSignedAt: row.first_transporter_signed_at,
+        transporterSignedAt: row.transporter_signed_at,
+        facilitySignedAt: row.facility_signed_at,
+      },
+      row.epa_status
     );
     if (alert) due.push({ row, stage: alert.stage, days: alert.daysElapsed });
   }

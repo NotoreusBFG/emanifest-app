@@ -21,7 +21,8 @@ import {
 import { linkLabPackToManifestLine } from "@/services/labPackRepository";
 import { certificationTextFor } from "@/lib/rcrainfo/certificationText";
 import { collectManifestOperationWarnings } from "@/lib/rcrainfo/types";
-import { formatRcrainfoError } from "@/lib/rcrainfo/formatError";
+import { describeRcrainfoError, formatRcrainfoError, type RcrainfoErrorKind } from "@/lib/rcrainfo/formatError";
+import { getRcrainfoSignInUrl } from "@/lib/rcrainfo/environment";
 import { buildNewManifestInputFromFormData } from "@/lib/rcrainfo/buildManifestInput";
 import type {
   FederalWasteCode,
@@ -34,7 +35,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type ManifestFetchResult =
   | { success: true; manifest: Manifest }
-  | { success: false; error: string };
+  | {
+      success: false;
+      error: string;
+      /** Set for RCRAInfo failures so the page can show help links and a details footnote. */
+      errorKind?: RcrainfoErrorKind;
+      errorDetails?: string | null;
+      /** RCRAInfo sign-in for the environment in use, for the "Regenerate key" link; null when RCRAINFO_ENV isn't set. */
+      regenerateUrl?: string | null;
+    };
 
 export type LookupManifestState = ManifestFetchResult | null;
 
@@ -66,7 +75,15 @@ async function fetchManifestForCurrentUser(
 
     return { success: true, manifest };
   } catch (err) {
-    return { success: false, error: formatRcrainfoError(err) };
+    const info = describeRcrainfoError(err);
+    formatRcrainfoError(err); // logs the technical details server-side
+    return {
+      success: false,
+      error: info.message,
+      errorKind: info.kind,
+      errorDetails: info.details,
+      regenerateUrl: info.kind === "other" ? null : getRcrainfoSignInUrl(),
+    };
   }
 }
 

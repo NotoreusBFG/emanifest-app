@@ -20,6 +20,7 @@ import { Card } from "@/components/ui/Card";
 import { BackButton } from "@/components/BackButton";
 import { SignManifestPanel } from "./SignManifestPanel";
 import { SendForSignature } from "@/components/SendForSignature";
+import { ExceptionReportAction } from "./ExceptionReportAction";
 import { findActiveLdrNoticeAction } from "@/app/actions/ldrActions";
 import type { LdrNotice, LdrWasteLineEntry } from "@/lib/ldr/types";
 import { formatElapsedHours, getTransporterTimingInfo, TRANSPORTER_TIMING_COLOR } from "@/lib/transporterTiming";
@@ -164,7 +165,27 @@ function ManifestLookupPageInner({ generatorSearchEnabled }: ManifestLookupPageC
           </form>
 
           {state && !state.success && (
-            <p style={{ color: "red" }}>❌ {state.error}</p>
+            <div style={{ color: "red" }}>
+              <p style={{ margin: 0 }}>❌ {state.error}</p>
+              {(state.errorKind === "locked" || state.errorKind === "invalid_credentials") && (
+                <p style={{ margin: "6px 0 0", fontSize: "14px" }}>
+                  {state.regenerateUrl && (
+                    <>
+                      <a href={state.regenerateUrl} target="_blank" rel="noopener noreferrer" style={{ color: brand.blue, textDecoration: "underline" }}>
+                        Regenerate key
+                      </a>
+                      {" · "}
+                    </>
+                  )}
+                  <Link href="/settings" style={{ color: brand.blue, textDecoration: "underline" }}>
+                    Go to Settings
+                  </Link>
+                </p>
+              )}
+              {state.errorDetails && (
+                <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#6b7280" }}>Details: {state.errorDetails}</p>
+              )}
+            </div>
           )}
 
           <RecentSearches refreshKey={recentSearchesVersion} />
@@ -257,6 +278,7 @@ function ManifestSummary({
         {" · "}
         <strong>Submission type:</strong> {manifest.submissionType}
       </p>
+      <ExceptionReportAction manifest={manifest} />
       <p style={{ color: "#666", fontSize: "14px" }}>
         Created {formatDate(manifest.createdDate)} · Updated {formatDate(manifest.updatedDate)}
         {manifest.shippedDate && <> · Shipped {formatDate(manifest.shippedDate)}</>}

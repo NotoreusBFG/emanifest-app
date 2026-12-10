@@ -3,6 +3,7 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { getHandlerSignatureStatus, type Manifest, type ManifestStatus } from "@/lib/rcrainfo/types";
 import type { RcrainfoClient } from "@/lib/rcrainfo/client";
 import { encrypt, decrypt } from "@/lib/cryptoUtils";
+import { firstTransporterSignedAt } from "@/lib/exceptionReport/letter";
 import { generateVerificationCode } from "@/lib/verificationCode";
 
 /**
@@ -27,6 +28,8 @@ export interface LocalManifestRecord {
   designated_facility_epa_site_id: string | null;
   generator_signed_at: string | null;
   transporter_signed_at: string | null;
+  first_transporter_signed_at: string | null;
+  generator_state: string | null;
   facility_signed_at: string | null;
   mmin_encrypted: string | null;
   created_at: string;
@@ -136,6 +139,12 @@ export async function recordManifestLocally(
     transporterSignedAt = justSigned.signedAt;
   }
 
+  // Order-1 transporter signature: the exception-report clock starts here.
+  let firstSignedAt = firstTransporterSignedAt(manifest.transporters);
+  if (!firstSignedAt && justSigned?.siteType === "Transporter" && (justSigned.transporterOrder ?? 1) === 1) {
+    firstSignedAt = justSigned.signedAt;
+  }
+
   // Generated ONCE per manifest, the first time a local mirror row is
   // created for it (save, sign, or lookup -- whichever runs first) --
   // preserved unchanged on every later upsert so it never regenerates out
@@ -170,6 +179,11 @@ export async function recordManifestLocally(
         designated_facility_epa_site_id: manifest.designatedFacility?.epaSiteId ?? null,
         generator_signed_at: generatorSignedAt,
         transporter_signed_at: transporterSignedAt,
+        first_transporter_signed_at: firstSignedAt,
+        // Left out when unknown, so a thinner record never wipes a state we already have.
+        ...(manifest.generator?.siteAddress?.state?.code
+          ? { generator_state: manifest.generator.siteAddress.state.code.toUpperCase() }
+          : {}),
         facility_signed_at: facilitySignedAt,
         mmin_encrypted: mminEncrypted,
         last_synced_at: new Date().toISOString(),
@@ -241,7 +255,7 @@ export async function listManifestsForUser(
   const { data, error } = await supabase
     .from("manifests")
     .select(
-      "id, epa_mtn, epa_status, generator_name, generator_epa_site_id, transporter_names, designated_facility_name, designated_facility_epa_site_id, generator_signed_at, transporter_signed_at, facility_signed_at, mmin_encrypted, created_at, updated_at, last_synced_at"
+      "id, epa_mtn, epa_status, generator_name, generator_epa_site_id, transporter_names, designated_facility_name, designated_facility_epa_site_id, generator_signed_at, transporter_signed_at, first_transporter_signed_at, generator_state, facility_signed_at, mmin_encrypted, created_at, updated_at, last_synced_at"
     )
     .eq("user_id", userId)
     .order("updated_at", { ascending: false });

@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { RcrainfoClient } from "@/lib/rcrainfo/client";
+import { getRcrainfoEnvironment } from "@/lib/rcrainfo/environment";
 import { certificationTextFor } from "@/lib/rcrainfo/certificationText";
 import { formatRcrainfoError } from "@/lib/rcrainfo/formatError";
 import { getEpaCredentials } from "@/services/epaService";
@@ -25,7 +26,7 @@ import {
 
 function clientFor(credentials: { apiId: string; apiKey: string }) {
   return new RcrainfoClient({
-    environment: (process.env.RCRAINFO_ENV as "preprod" | "prod") ?? "preprod",
+    environment: getRcrainfoEnvironment(),
     credentials,
   });
 }

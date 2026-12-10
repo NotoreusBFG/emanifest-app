@@ -184,14 +184,35 @@ export interface ManifestSearchParams {
   endDate?: string;
 }
 
+/** Extra context attached to an RcrainfoApiError so the UI can say which EPA system answered and why we stopped. */
+export interface RcrainfoErrorMeta {
+  /** Which EPA system the call went to. */
+  environment: RcrainfoEnvironment;
+  /** True when the failure came from the sign-in (auth) step, not a later API call. */
+  authStage?: boolean;
+  /** True when this error was replayed from memory without calling EPA, because a recent sign-in already failed. */
+  blocked?: boolean;
+  /** When a blocked ID will be tried again (epoch ms). */
+  retryAfter?: number;
+}
+
 export class RcrainfoApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
-    public readonly body?: unknown
+    public readonly body?: unknown,
+    public readonly meta?: RcrainfoErrorMeta
   ) {
     super(message);
     this.name = "RcrainfoApiError";
+  }
+}
+
+/** Thrown when RCRAINFO_ENV is missing or not exactly "prod" or "preprod". The app refuses to guess. */
+export class RcrainfoConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RcrainfoConfigError";
   }
 }
 

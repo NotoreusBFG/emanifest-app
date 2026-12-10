@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getRcrainfoClientForUser, NoCredentialsError } from "@/services/manifestService";
 import { RcrainfoApiError } from "@/lib/rcrainfo/types";
+import { formatRcrainfoError } from "@/lib/rcrainfo/formatError";
 import { NextResponse } from "next/server";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ mtn: string }> }) {
@@ -33,7 +34,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ mtn
     }
     if (err instanceof RcrainfoApiError) {
       return NextResponse.json(
-        { error: `RCRAInfo error (${err.status}): ${(err.body as { message?: string })?.message ?? err.message}` },
+        { error: formatRcrainfoError(err) },
         { status: err.status }
       );
     }

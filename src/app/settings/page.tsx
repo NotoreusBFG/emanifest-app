@@ -7,6 +7,7 @@ import {
   saveEpaSettingsAction,
   saveDefaultEmergencyPhoneAction,
   getDefaultEmergencyPhoneAction,
+  getRcrainfoSignInUrlAction,
 } from '@/app/actions/epaActions';
 import {
   getExceptionRemindersEnabledAction,
@@ -55,6 +56,18 @@ export default function EpaSettingsPage() {
   // [formAction] = the function we link to the form
   // [isPending] = true if the form is currently saving
   const [state, formAction, isPending] = useActionState(saveEpaSettingsAction, null);
+
+  // RCRAInfo sign-in for the environment the app actually uses; null (no link) if RCRAINFO_ENV isn't configured.
+  const [rcraSignInUrl, setRcraSignInUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getRcrainfoSignInUrlAction().then((url) => {
+      if (!cancelled) setRcraSignInUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [phoneState, savePhoneAction, isPhonePending] = useActionState(
     saveDefaultEmergencyPhoneAction,
@@ -128,8 +141,57 @@ export default function EpaSettingsPage() {
 
           {/* 3. The 'action' prop tells the form to run our Server Action when submitted */}
           <form action={formAction} className="mt-4 flex flex-col gap-4">
-            <Input id="apiId" name="apiId" type="text" label="EPA Site ID (API ID)" required />
-            <Input id="apiKey" name="apiKey" type="password" label="EPA Secret Key" required />
+            {/* Names/ids deliberately avoid "user", "email", "pass" and "login" so password managers
+                don't treat this pair as a sign-in form (Chrome was filling the login email into the ID box). */}
+            <Input
+              id="rcra_api_identifier"
+              name="rcra_api_identifier"
+              type="text"
+              label="EPA Site ID (API ID)"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore="true"
+              data-form-type="other"
+              required
+            />
+            <div>
+              <Input
+                id="rcra_api_secret_value"
+                name="rcra_api_secret_value"
+                type="password"
+                label="EPA Secret Key"
+                autoComplete="new-password"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
+                required
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Sign in as a Site Manager, go to Tools &gt; API, regenerate the key, and paste it here. The API ID
+                stays the same, and the new key is only shown once.
+                {rcraSignInUrl && (
+                  <>
+                    {' '}
+                    <a
+                      href={rcraSignInUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-brand-blue underline"
+                    >
+                      Regenerate key
+                    </a>
+                  </>
+                )}
+              </p>
+            </div>
 
             {/* 4. We use 'isPending' to disable the button so the user doesn't click twice */}
             <Button type="submit" disabled={isPending} className="self-start">

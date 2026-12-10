@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { upsertEpaCredentials } from '@/services/epaService';
 import { getRcrainfoClientForUser } from '@/services/manifestService';
+import { formatRcrainfoError } from '@/lib/rcrainfo/formatError';
 import {
   getOnboardingProgress,
   markCredentialsEntered,
@@ -81,8 +82,8 @@ export async function toggleApiKeyGeneratedAction(prevState: ActionState, formDa
  * verification fails, so the user doesn't have to retype a typo'd key.
  */
 export async function saveAndValidateCredentialsAction(prevState: ActionState, formData: FormData) {
-  const apiId = formData.get('apiId') as string;
-  const apiKey = formData.get('apiKey') as string;
+  const apiId = String(formData.get('apiId') ?? '').trim();
+  const apiKey = String(formData.get('apiKey') ?? '').trim();
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -101,7 +102,7 @@ export async function saveAndValidateCredentialsAction(prevState: ActionState, f
   } catch (err) {
     await setCredentialsValidated(supabase, user.id, false);
     revalidatePath('/onboarding');
-    const message = err instanceof Error ? err.message : 'Verification failed';
+    const message = err instanceof Error ? formatRcrainfoError(err) : 'Verification failed';
     return { success: false, error: `Saved, but verification failed: ${message}` };
   }
 }

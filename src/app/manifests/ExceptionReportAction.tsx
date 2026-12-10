@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { getExceptionPanelAction, type ExceptionPanel } from "@/app/actions/followupActions";
-import { exceptionClockDays, getExceptionReportAlert } from "@/lib/exceptionReportTiming";
+import { exceptionClockDays, exceptionClockStart, getExceptionReportAlert } from "@/lib/exceptionReportTiming";
 import { manualStageFor } from "@/lib/exceptionReport/followup";
 import { getManifestSignDates } from "@/lib/exceptionReport/letter";
 import type { Manifest } from "@/lib/rcrainfo/types";
@@ -31,7 +31,7 @@ export function ExceptionReportAction({ manifest }: { manifest: Manifest }) {
   // The panel belongs to one manifest; never show it beside another while the next one loads.
   const panel = loaded?.mtn === mtn ? loaded.panel : null;
   if (!panel) return null;
-  const followup = <FacilityFollowup key={mtn} mtn={mtn} history={panel.history} canSend={canEmail && panel.owned} onSent={load} />;
+  const followup = <FacilityFollowup key={mtn} mtn={mtn} history={panel.history} canSend={canEmail && panel.owned} clockStart={exceptionClockStart(dates)} onSent={load} />;
   if (!due) return <p style={{ margin: "8px 0" }}>{followup}</p>;
 
   const letterHref = `/manifests/exception-report?mtn=${encodeURIComponent(mtn)}`;

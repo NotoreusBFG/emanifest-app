@@ -54,13 +54,18 @@ export function daysSince(iso: string | null | undefined, now: number = Date.now
   return Number.isNaN(ms) ? null : Math.floor((now - ms) / MS_PER_DAY);
 }
 
+/** When the exception-report clock started: the first transporter's signature, else the generator's. */
+export function exceptionClockStart(d: ShipmentDates): string | null {
+  return d.firstTransporterSignedAt ?? d.generatorSignedAt ?? null;
+}
+
 /** Days on the exception-report clock, or null when nothing is outstanding or the waste has not left. */
 export function exceptionClockDays(d: ShipmentDates, status: string | null | undefined, now: number = Date.now()): number | null {
   if (d.facilitySignedAt) return null;
   if (status && CLOSED_STATUSES.includes(status)) return null;
   const left = !!d.firstTransporterSignedAt || !!d.transporterSignedAt || (!!status && SHIPPED_STATUSES.includes(status));
   if (!left) return null;
-  return daysSince(d.firstTransporterSignedAt ?? d.generatorSignedAt, now);
+  return daysSince(exceptionClockStart(d), now);
 }
 
 export function getExceptionReportAlert(

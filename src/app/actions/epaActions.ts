@@ -2,6 +2,7 @@
 
 import { upsertEpaCredentials, upsertDefaultEmergencyPhone, getDefaultEmergencyPhone } from '@/services/epaService';
 import { createClient } from '@/lib/supabase/server';
+import { markCredentialsSaved } from '@/services/onboardingRepository';
 import { revalidatePath } from 'next/cache';
 import { getRcrainfoSignInUrl } from '@/lib/rcrainfo/environment';
 
@@ -26,7 +27,10 @@ export async function saveEpaSettingsAction(prevState: ActionState, formData: Fo
   const result = await upsertEpaCredentials(supabase, user.id, apiId, apiKey);
 
   if (result.success) {
+    // The dashboard's setup panel shows these as saved; the next EPA sign-in with them marks them verified.
+    await markCredentialsSaved(supabase, user.id);
     revalidatePath('/settings');
+    revalidatePath('/dashboard');
     return { success: true, message: 'Saved successfully!' };
   }
 

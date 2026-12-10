@@ -17,6 +17,9 @@ import { manualStageFor, MANUAL_FIRST_DAY } from "../src/lib/exceptionReport/fol
 import { storedKeyFingerprint } from "../src/lib/manifestSync/fingerprint";
 import { checkJobSecret } from "../src/lib/jobs/secret";
 import type { Manifest } from "../src/lib/rcrainfo/types";
+import { daysSince, exceptionClockStart } from "../src/lib/exceptionReportTiming";
+import { deriveOnboardingStepStatuses, deriveOverallOnboardingStatus } from "../src/lib/onboardingStatus";
+import type { OnboardingProgress } from "../src/services/onboardingRepository";
 
 const NOW = Date.parse("2026-12-10T15:00:00Z");
 const daysAgo = (n: number) => new Date(NOW - n * 86_400_000 - 3_600_000).toISOString();
@@ -242,6 +245,32 @@ async function main() {
     assert.equal(checkJobSecret(null, secret), "wrong");
     assert.equal(checkJobSecret("y".repeat(32), secret), "wrong");
     assert.equal(checkJobSecret(secret, secret), "ok");
+  });
+
+  await check("facility email label: age at send counts from the clock start, not the stage name", () => {
+    const start = exceptionClockStart({ generatorSignedAt: daysAgo(116), firstTransporterSignedAt: daysAgo(115) });
+    assert.equal(start, daysAgo(115));
+    // Sent just now on a manifest picked up 115 days ago: day 115, even though it is the "day45" email.
+    assert.equal(daysSince(start, NOW), 115);
+    // Sent 70 days ago: day 45.
+    assert.equal(daysSince(start, NOW - 70 * 86_400_000), 45);
+    // Falls back to the generator's signature.
+    assert.equal(exceptionClockStart({ generatorSignedAt: daysAgo(40) }), daysAgo(40));
+    assert.equal(exceptionClockStart({}), null);
+  });
+
+  await check("setup panel: a verified key completes every step; saved-only is yellow; nothing is red", () => {
+    const empty: OnboardingProgress = {
+      cdxAccountDoneAt: null, epaIdRequestedAt: null, epaIdNumber: null, esaCompletedAt: null,
+      apiKeyGeneratedAt: null, apiCredentialsEnteredAt: null, apiCredentialsValidatedAt: null,
+    };
+    assert.equal(deriveOverallOnboardingStatus(deriveOnboardingStepStatuses(empty)), "red");
+    const saved = deriveOnboardingStepStatuses({ ...empty, apiCredentialsEnteredAt: daysAgo(0) });
+    assert.equal(saved.apiCredentials, "failed");
+    assert.equal(deriveOverallOnboardingStatus(saved), "yellow");
+    const verified = deriveOnboardingStepStatuses({ ...empty, apiCredentialsEnteredAt: daysAgo(0), apiCredentialsValidatedAt: daysAgo(0) });
+    assert.deepEqual(Object.values(verified), ["done", "done", "done", "done", "done"]);
+    assert.equal(deriveOverallOnboardingStatus(verified), "green");
   });
 
   console.log(`\nAll ${passed} status sync checks passed.`);

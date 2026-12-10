@@ -126,3 +126,39 @@ export function setCredentialsValidated(supabase: SupabaseClient, userId: string
     api_credentials_validated_at: validated ? new Date().toISOString() : null,
   });
 }
+
+/** New keys saved in Settings: entered, and not verified until a real EPA sign-in works with them. */
+export function markCredentialsSaved(supabase: SupabaseClient, userId: string) {
+  return upsertProgress(supabase, userId, {
+    api_credentials_entered_at: new Date().toISOString(),
+    api_credentials_validated_at: null,
+  });
+}
+
+/**
+ * A real EPA sign-in with the account's own saved key just worked (Refresh from EPA, the daily status sync).
+ * Writes only when the key isn't already marked verified, so the daily job doesn't rewrite every row each day.
+ */
+export async function recordKeyVerified(db: SupabaseClient, userId: string): Promise<void> {
+  const { data } = await db
+    .from("epa_registration_progress")
+    .select("api_credentials_entered_at, api_credentials_validated_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (data?.api_credentials_validated_at) return;
+  const now = new Date().toISOString();
+  await upsertProgress(db, userId, {
+    api_credentials_entered_at: data?.api_credentials_entered_at ?? now,
+    api_credentials_validated_at: now,
+  });
+}
+
+/** EPA said the saved key is wrong (not merely locked): stop showing it as verified. */
+export async function recordKeyRejected(db: SupabaseClient, userId: string): Promise<void> {
+  const { data } = await db
+    .from("epa_registration_progress")
+    .select("api_credentials_validated_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (data?.api_credentials_validated_at) await upsertProgress(db, userId, { api_credentials_validated_at: null });
+}

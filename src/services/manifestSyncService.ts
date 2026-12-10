@@ -12,6 +12,7 @@ import {
   type SyncDeps,
 } from "@/lib/manifestSync/sync";
 import { getRcrainfoClientForUser } from "@/services/manifestService";
+import { recordKeyRejected, recordKeyVerified } from "@/services/onboardingRepository";
 import { storedKeyFingerprint } from "@/lib/manifestSync/fingerprint";
 import type { Manifest } from "@/lib/rcrainfo/types";
 
@@ -133,6 +134,7 @@ export function dailySyncDeps(db: SupabaseClient): SyncDeps {
     save: (userId, manifest) => saveEpaSnapshot(db, userId, manifest),
     classify: classifyRcrainfoError,
     async onRejected(userId, kind) {
+      if (kind === "invalid_credentials") await recordKeyRejected(db, userId);
       await upsertSyncState(db, userId, {
         key_rejected_at: new Date().toISOString(),
         key_rejected_kind: kind,
@@ -140,7 +142,8 @@ export function dailySyncDeps(db: SupabaseClient): SyncDeps {
       });
     },
     async onSignedIn(userId) {
-      // New keys work: forget the old rejection.
+      // The saved key works: the setup panel shows it verified, and an old rejection is forgotten.
+      await recordKeyVerified(db, userId);
       if (hadRejection.has(userId)) await upsertSyncState(db, userId, CLEAR_REJECTION);
     },
   };

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { describeRcrainfoError, RCRAINFO_INVALID_MESSAGE, RCRAINFO_LOCKED_MESSAGE } from "@/lib/rcrainfo/formatError";
 import { runStatusSync, type RejectionKind } from "@/lib/manifestSync/sync";
 import { getRcrainfoClientForAction } from "@/services/manifestService";
+import { recordKeyRejected, recordKeyVerified } from "@/services/onboardingRepository";
 import {
   CLEAR_REJECTION,
   classifyRcrainfoError,
@@ -68,6 +69,7 @@ export async function refreshFromEpaAction(): Promise<RefreshResult> {
       // Only the key's owner can record or clear the daily job's skip (their own row).
       async onRejected(_userId, kind) {
         if (!ownKeys) return;
+        if (kind === "invalid_credentials") await recordKeyRejected(supabase, user.id);
         const { data: creds } = await supabase
           .from("user_credentials")
           .select("epa_api_id, epa_api_key")
@@ -81,7 +83,9 @@ export async function refreshFromEpaAction(): Promise<RefreshResult> {
         });
       },
       async onSignedIn() {
-        if (ownKeys && state?.keyRejectedAt) await upsertSyncState(supabase, user.id, CLEAR_REJECTION);
+        if (!ownKeys) return;
+        await recordKeyVerified(supabase, user.id);
+        if (state?.keyRejectedAt) await upsertSyncState(supabase, user.id, CLEAR_REJECTION);
       },
     },
     candidates,

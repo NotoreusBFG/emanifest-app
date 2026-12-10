@@ -14,6 +14,11 @@ export interface OnboardingStepStatuses {
  * per-step statuses -- shared by the onboarding wizard and the dashboard's
  * account-status card so the two never drift on what counts as "done". */
 export function deriveOnboardingStepStatuses(progress: OnboardingProgress): OnboardingStepStatuses {
+  // A key EPA has accepted can't exist without the CDX account, EPA ID, Site Manager access and a generated key,
+  // so a verified key completes every step, including for accounts that skipped the wizard and used Settings.
+  if (progress.apiCredentialsValidatedAt) {
+    return { cdxAccount: "done", epaId: "done", esa: "done", apiKeyGenerated: "done", apiCredentials: "done" };
+  }
   return {
     cdxAccount: progress.cdxAccountDoneAt ? "done" : "todo",
     epaId: progress.epaIdRequestedAt ? "done" : "todo",

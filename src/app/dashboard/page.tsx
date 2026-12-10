@@ -22,7 +22,7 @@ import { letterAccess } from "@/lib/exceptionReport/recipients";
 import { manualStageFor } from "@/lib/exceptionReport/followup";
 import { AccountStatusCard } from "@/components/AccountStatusCard";
 import { deriveManifestBadge } from "@/lib/manifestStatusBadge";
-import { exceptionClockDays, getExceptionReportAlert } from "@/lib/exceptionReportTiming";
+import { exceptionClockDays, exceptionClockStart, getExceptionReportAlert } from "@/lib/exceptionReportTiming";
 import { groupOpenManifests } from "@/lib/manifestSync/openManifests";
 import { getSyncState } from "@/services/manifestSyncService";
 import { OpenManifestsSection } from "./OpenManifestsSection";
@@ -79,7 +79,16 @@ export default async function DashboardPage({
   const generatorSignInfoByMtn = user
     ? await listGeneratorSignInfoByMtn(supabase, manifests.map((m) => m.epa_mtn))
     : {};
-  const onboardingProgress = effectiveUserId ? await getOnboardingProgress(supabase, effectiveUserId) : null;
+  let onboardingProgress = effectiveUserId ? await getOnboardingProgress(supabase, effectiveUserId) : null;
+  // Keys saved in Settings before Settings recorded it: show them as saved (not verified) rather than missing.
+  if (onboardingProgress && effectiveUserId && !onboardingProgress.apiCredentialsEnteredAt) {
+    const { data: savedKeys } = await supabase
+      .from("user_credentials")
+      .select("updated_at")
+      .eq("user_id", effectiveUserId)
+      .maybeSingle();
+    if (savedKeys) onboardingProgress = { ...onboardingProgress, apiCredentialsEnteredAt: savedKeys.updated_at ?? "saved" };
+  }
   const exceptionSettings = await getExceptionSettings(supabase);
   const letterStates = user ? await listStateLetterStates(supabase) : new Set<string>();
   const isAdmin = isAdminEmail(user?.email);
@@ -349,6 +358,7 @@ export default async function DashboardPage({
                       mtn={m.epa_mtn}
                       history={summarizeFollowups(followups.filter((f) => f.epaMtn === m.epa_mtn), exceptionSettings.testMode)}
                       canSend={clockDays !== null && manualStageFor(clockDays) !== null}
+                      clockStart={exceptionClockStart(datesOf(m))}
                     />
                     {ldrNotice ? (
                       <Link

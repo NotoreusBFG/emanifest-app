@@ -2,7 +2,8 @@ import Link from "next/link";
 import { FacilityFollowup } from "@/app/manifests/FacilityFollowup";
 import { letterAccess } from "@/lib/exceptionReport/recipients";
 import { manualStageFor } from "@/lib/exceptionReport/followup";
-import type { AgeGroup, OpenManifestGroups } from "@/lib/manifestSync/openManifests";
+import { shipmentDatesOf, type AgeGroup, type OpenManifestGroups } from "@/lib/manifestSync/openManifests";
+import { exceptionClockStart } from "@/lib/exceptionReportTiming";
 import type { RejectionKind } from "@/lib/manifestSync/sync";
 import type { FollowupHistory } from "@/services/followupRepository";
 import type { LocalManifestRecord } from "@/services/manifestRepository";
@@ -170,6 +171,7 @@ function GroupCard({
                       mtn={m.epa_mtn}
                       history={followups.get(m.epa_mtn) ?? NO_HISTORY}
                       canSend={canEmail && manualStageFor(days) !== null}
+                      clockStart={exceptionClockStart(shipmentDatesOf(m))}
                     />
                   )}
                 </div>

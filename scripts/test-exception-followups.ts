@@ -131,7 +131,7 @@ async function main() {
     for (const [day, stage] of [[34, null], [35, "day35"], [41, "day35"], [42, null], [44, null], [45, "day45"], [51, "day45"], [52, null]] as const) {
       assert.equal(autoStageFor(day), stage, `day ${day}`);
     }
-    assert.deepEqual([34, 35, 44, 45, 200].map(manualStageFor), [null, "day35", "day35", "day45", "day45"]);
+    assert.deepEqual([30, 31, 34, 35, 44, 45, 200].map(manualStageFor), [null, "day35", "day35", "day35", "day35", "day45", "day45"]);
   });
 
   await check("signed or closed manifests get nothing; automatic needs an on-the-road status", () => {

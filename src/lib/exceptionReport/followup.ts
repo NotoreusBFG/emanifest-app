@@ -17,10 +17,16 @@ export function autoStageFor(days: number): FollowupStage | null {
   return null;
 }
 
-/** The manual button has no window: it uses the later wording once day 45 has passed. */
+/** First day the manual "Email facility" button is offered (the dashboard's "Check on it" group). */
+export const MANUAL_FIRST_DAY = 31;
+
+/**
+ * The manual button has no window: from day 31 it uses the day-35 wording (confirm receipt, sign in
+ * e-Manifest), and the later wording once day 45 has passed.
+ */
 export function manualStageFor(days: number): FollowupStage | null {
   if (days >= STAGE_DAY.day45) return "day45";
-  return days >= STAGE_DAY.day35 ? "day35" : null;
+  return days >= MANUAL_FIRST_DAY ? "day35" : null;
 }
 
 export interface LiveShipment {

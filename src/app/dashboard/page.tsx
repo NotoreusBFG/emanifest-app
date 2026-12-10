@@ -23,6 +23,9 @@ import { manualStageFor } from "@/lib/exceptionReport/followup";
 import { AccountStatusCard } from "@/components/AccountStatusCard";
 import { deriveManifestBadge } from "@/lib/manifestStatusBadge";
 import { exceptionClockDays, getExceptionReportAlert } from "@/lib/exceptionReportTiming";
+import { groupOpenManifests } from "@/lib/manifestSync/openManifests";
+import { getSyncState } from "@/services/manifestSyncService";
+import { OpenManifestsSection } from "./OpenManifestsSection";
 import { formatElapsedHours, getTransporterTimingInfo, TRANSPORTER_TIMING_COLOR } from "@/lib/transporterTiming";
 
 /**
@@ -33,6 +36,9 @@ import { formatElapsedHours, getTransporterTimingInfo, TRANSPORTER_TIMING_COLOR 
  * given manifest is looked up or signed (see `recordManifestLocally` in
  * manifestRepository.ts for how the mirror gets refreshed).
  */
+/** The "Refresh from EPA" server action runs under this page; it stops itself well before this. */
+export const maxDuration = 60;
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -79,6 +85,19 @@ export default async function DashboardPage({
   const isAdmin = isAdminEmail(user?.email);
   // A failed read must not take the dashboard down.
   const followups = user ? await listFollowups(supabase, user.id).catch((): FollowupRow[] => []) : [];
+  // Open manifests section (status sync). History and the button belong to the signed-in user's own rows.
+  const grouped = groupOpenManifests(manifests);
+  const followupHistory = new Map(
+    grouped.groups.flatMap((g) => g.items).map(({ row }) => [
+      row.epa_mtn,
+      summarizeFollowups(followups.filter((f) => f.epaMtn === row.epa_mtn), exceptionSettings.testMode),
+    ])
+  );
+  const syncState = user && effectiveUserId === user.id ? await getSyncState(supabase, user.id).catch(() => null) : null;
+  const keyRejection =
+    syncState?.keyRejectedAt && syncState.keyRejectedKind
+      ? { at: syncState.keyRejectedAt, kind: syncState.keyRejectedKind }
+      : null;
   const datesOf = (m: (typeof manifests)[number]) => ({
     generatorSignedAt: m.generator_signed_at,
     firstTransporterSignedAt: m.first_transporter_signed_at,
@@ -109,6 +128,18 @@ export default async function DashboardPage({
           You&apos;re working in <strong>{teamMembership.ownerEmail}</strong>&apos;s workspace as a team
           member — everything you see and create here belongs to their account.
         </div>
+      )}
+      {user && (
+        <OpenManifestsSection
+          grouped={grouped}
+          followups={followupHistory}
+          canEmail={effectiveUserId === user.id}
+          letterStates={letterStates}
+          isAdmin={isAdmin}
+          testMode={exceptionSettings.testMode}
+          sentLetters={sentExceptionReports}
+          keyRejection={keyRejection}
+        />
       )}
       {user && onboardingProgress && (
         <div className="mb-6">
@@ -156,7 +187,7 @@ export default async function DashboardPage({
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-brand-navy">Your manifests</h1>
+          <h2 className="text-2xl font-bold text-brand-navy">All your manifests</h2>
           <p className="mt-1 text-gray-600">
             Every manifest you&apos;ve saved or signed through ManifestMate, in one place.
           </p>

@@ -4,9 +4,9 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { JobDeps, SendDeps } from "@/lib/exceptionReport/followupSend";
-import { getManifestSignDates } from "@/lib/exceptionReport/letter";
+import { saveEpaSnapshot } from "@/services/manifestSyncService";
 import { sendEmailWithOptions } from "@/lib/email/resendClient";
-import { RcrainfoApiError, type Manifest } from "@/lib/rcrainfo/types";
+import { RcrainfoApiError } from "@/lib/rcrainfo/types";
 import { getRcrainfoClientForUser } from "@/services/manifestService";
 import { getContactEmails, getExceptionSettings } from "@/services/exceptionReportRepository";
 import {
@@ -39,30 +39,6 @@ export function sendDeps(db: SupabaseClient): SendDeps {
   };
 }
 
-/** Only writes the columns that changed, so an unchanged manifest keeps its place on the dashboard. */
-async function syncMirror(db: SupabaseClient, userId: string, manifest: Manifest) {
-  const dates = getManifestSignDates(manifest);
-  const next = {
-    epa_status: manifest.status as string,
-    first_transporter_signed_at: dates.firstTransporterSignedAt,
-    generator_state: manifest.generator.siteAddress?.state?.code?.toUpperCase() ?? null,
-    facility_signed_at: dates.facilitySignedAt,
-  };
-  const { data: row } = await db
-    .from("manifests")
-    .select("epa_status, first_transporter_signed_at, generator_state, facility_signed_at")
-    .eq("user_id", userId)
-    .eq("epa_mtn", manifest.manifestTrackingNumber)
-    .maybeSingle();
-  if (!row) return;
-  const same = (a: string | null, b: string | null) => a === b || (!!a && !!b && Date.parse(a) === Date.parse(b));
-  const changed = Object.fromEntries(
-    Object.entries(next).filter(([k, v]) => v !== null && !same(v, row[k as keyof typeof row] as string | null))
-  );
-  if (!Object.keys(changed).length) return;
-  await db.from("manifests").update(changed).eq("user_id", userId).eq("epa_mtn", manifest.manifestTrackingNumber);
-}
-
 /** `db` is the service-role client; every query below is filtered to one owner. */
 export function jobDeps(db: SupabaseClient): JobDeps {
   return {
@@ -90,7 +66,10 @@ export function jobDeps(db: SupabaseClient): JobDeps {
         return null;
       }
     },
-    syncMirror: (userId, manifest) => syncMirror(db, userId, manifest),
+    // Same save step as the daily status sync and the Refresh from EPA button.
+    syncMirror: async (userId, manifest) => {
+      await saveEpaSnapshot(db, userId, manifest);
+    },
     isAuthFailure: (err) => err instanceof RcrainfoApiError && !!err.meta?.authStage,
     // Resend allows only a couple of requests a second.
     pause: () => new Promise((resolve) => setTimeout(resolve, 600)),

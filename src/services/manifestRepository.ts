@@ -35,6 +35,8 @@ export interface LocalManifestRecord {
   created_at: string;
   updated_at: string;
   last_synced_at: string;
+  /** When EPA was last asked about this manifest (status sync); null if never. */
+  epa_checked_at: string | null;
 }
 
 /**
@@ -255,7 +257,7 @@ export async function listManifestsForUser(
   const { data, error } = await supabase
     .from("manifests")
     .select(
-      "id, epa_mtn, epa_status, generator_name, generator_epa_site_id, transporter_names, designated_facility_name, designated_facility_epa_site_id, generator_signed_at, transporter_signed_at, first_transporter_signed_at, generator_state, facility_signed_at, mmin_encrypted, created_at, updated_at, last_synced_at"
+      "id, epa_mtn, epa_status, generator_name, generator_epa_site_id, transporter_names, designated_facility_name, designated_facility_epa_site_id, generator_signed_at, transporter_signed_at, first_transporter_signed_at, generator_state, facility_signed_at, mmin_encrypted, created_at, updated_at, last_synced_at, epa_checked_at"
     )
     .eq("user_id", userId)
     .order("updated_at", { ascending: false });

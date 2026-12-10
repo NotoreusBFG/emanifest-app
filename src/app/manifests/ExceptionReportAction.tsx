@@ -10,7 +10,7 @@ import type { Manifest } from "@/lib/rcrainfo/types";
 import { FacilityFollowup } from "./FacilityFollowup";
 
 /**
- * Exception follow-up on the manifest page: facility emails from day 35, and in the red "Exception Report
+ * Exception follow-up on the manifest page: facility emails from day 31, and in the red "Exception Report
  * due" stage the memo, plus the state agency letter where that state has it switched on.
  */
 export function ExceptionReportAction({ manifest }: { manifest: Manifest }) {

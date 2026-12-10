@@ -61,17 +61,17 @@ function check(name: string, fn: () => void) {
 check("due stage detected from a live manifest; not due when facility signed", () => {
   const m = manifest();
   const d = getManifestSignDates(m);
-  const alert = getExceptionReportAlert(d.generatorSignedAt, d.transporterSignedAt, d.facilitySignedAt, m.status);
+  const alert = getExceptionReportAlert(d, m.status);
   assert.equal(alert?.stage, "file");
   const recent = manifest({
     generator: { ...m.generator, electronicSignaturesInfo: signed(daysAgo(10)) },
     transporters: [{ ...m.transporters[0], electronicSignaturesInfo: signed(daysAgo(9)) }],
   });
   const r = getManifestSignDates(recent);
-  assert.equal(getExceptionReportAlert(r.generatorSignedAt, r.transporterSignedAt, r.facilitySignedAt, recent.status), null);
+  assert.equal(getExceptionReportAlert(r, recent.status), null);
   const received = manifest({ designatedFacility: { ...m.designatedFacility, electronicSignaturesInfo: signed(daysAgo(5)) } });
   const rd = getManifestSignDates(received);
-  assert.equal(getExceptionReportAlert(rd.generatorSignedAt, rd.transporterSignedAt, rd.facilitySignedAt, received.status), null);
+  assert.equal(getExceptionReportAlert(rd, received.status), null);
 });
 
 check("letter has the required content and uses the facility email on file (trimmed)", () => {

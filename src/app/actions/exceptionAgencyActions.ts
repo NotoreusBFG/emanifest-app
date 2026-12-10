@@ -6,6 +6,8 @@ import { isValidEmail } from "@/lib/exceptionReport/letter";
 import {
   deleteExceptionContact,
   saveExceptionSettings,
+  setAgencyStateLetter,
+  setAutoFacilityEmails,
   upsertExceptionAgency,
   upsertExceptionContact,
 } from "@/services/exceptionReportRepository";
@@ -66,4 +68,23 @@ export async function deleteExceptionContactAction(formData: FormData) {
   const error = await deleteExceptionContact(supabase, epaSiteId);
   if (error) throw new Error(error);
   revalidatePath("/admin");
+}
+
+/** Admin-only: the "Automatic facility emails (day 35 and day 45)" switch. */
+export async function saveAutoFacilityEmailsAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const error = await setAutoFacilityEmails(supabase, String(formData.get("enabled")) === "true");
+  if (error) throw new Error(error);
+  revalidatePath("/admin");
+}
+
+/** Admin-only: "Send state agency letter" for one state. */
+export async function saveStateLetterAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const stateCode = String(formData.get("stateCode") ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(stateCode)) throw new Error("Use a two-letter state code.");
+  const error = await setAgencyStateLetter(supabase, stateCode, String(formData.get("enabled")) === "true");
+  if (error) throw new Error(error);
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
 }

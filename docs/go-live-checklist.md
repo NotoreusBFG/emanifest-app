@@ -23,3 +23,13 @@ Before launch:
       to the real addresses. Switch it back ON any time to stop real mail.
 - [ ] Confirm production has RESEND_API_KEY and RESEND_EMAIL_DOMAIN set and the sending domain verified in Resend.
 - [ ] Remember the letter does not file the Exception Report itself; that is done in RCRAInfo (EPA offers no API).
+
+## Exception follow-ups (day 35 / 45 emails, day 60 memo)
+
+- [ ] Apply `supabase/migrations/2026120401_exception_followups.sql` BEFORE deploying the code.
+- [ ] Set `EXCEPTION_JOB_SECRET` (24+ characters) and `SUPABASE_SERVICE_ROLE_KEY` in Vercel Production, then redeploy.
+- [ ] Schedule a daily `POST /api/jobs/exception-followups` with the header `x-job-secret`.
+- [ ] Add default facility and transporter emails on the Admin page.
+- [ ] Admin > "Automatic facility emails (day 35 and day 45)": leave OFF until the test steps pass.
+- [ ] "Send state agency letter" is OFF per state. Virginia stays off; turn a state on only if it requires its own letter.
+

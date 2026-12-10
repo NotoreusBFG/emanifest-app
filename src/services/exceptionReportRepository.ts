@@ -5,6 +5,8 @@ export interface ExceptionAgency {
   stateCode: string;
   agencyName: string;
   email: string | null;
+  /** Whether users shipping from this state may email the letter to the agency. Off by default. */
+  sendStateLetter: boolean;
 }
 
 export interface SentExceptionReport {
@@ -71,19 +73,24 @@ export async function deleteExceptionContact(supabase: SupabaseClient, epaSiteId
 export async function getExceptionAgency(supabase: SupabaseClient, stateCode: string): Promise<ExceptionAgency | null> {
   const { data } = await supabase
     .from("exception_report_agencies")
-    .select("state_code, agency_name, email")
+    .select("state_code, agency_name, email, send_state_letter")
     .eq("state_code", stateCode.toUpperCase())
     .maybeSingle();
   if (!data) return null;
-  return { stateCode: data.state_code, agencyName: data.agency_name, email: data.email?.trim() || null };
+  return { stateCode: data.state_code, agencyName: data.agency_name, email: data.email?.trim() || null, sendStateLetter: data.send_state_letter === true };
 }
 
 export async function listExceptionAgencies(supabase: SupabaseClient): Promise<ExceptionAgency[]> {
   const { data } = await supabase
     .from("exception_report_agencies")
-    .select("state_code, agency_name, email")
+    .select("state_code, agency_name, email, send_state_letter")
     .order("state_code");
-  return (data ?? []).map((r) => ({ stateCode: r.state_code, agencyName: r.agency_name, email: r.email?.trim() || null }));
+  return (data ?? []).map((r) => ({
+    stateCode: r.state_code,
+    agencyName: r.agency_name,
+    email: r.email?.trim() || null,
+    sendStateLetter: r.send_state_letter === true,
+  }));
 }
 
 export async function upsertExceptionAgency(
@@ -155,4 +162,60 @@ export async function recordSentExceptionReport(
     test_mode: row.testMode,
   });
   return error ? error.message : null;
+}
+
+/** Off when the row is missing or unreadable: automatic emails never start by accident. */
+export async function getAutoFacilityEmails(supabase: SupabaseClient): Promise<boolean> {
+  const { data, error } = await supabase.from("exception_report_settings").select("auto_facility_emails").eq("id", true).maybeSingle();
+  return !error && data?.auto_facility_emails === true;
+}
+
+export async function setAutoFacilityEmails(supabase: SupabaseClient, on: boolean): Promise<string | null> {
+  const { error } = await supabase
+    .from("exception_report_settings")
+    .update({ auto_facility_emails: on, updated_at: new Date().toISOString() })
+    .eq("id", true);
+  return error ? error.message : null;
+}
+
+export async function setAgencyStateLetter(supabase: SupabaseClient, stateCode: string, on: boolean): Promise<string | null> {
+  const { error } = await supabase
+    .from("exception_report_agencies")
+    .update({ send_state_letter: on, updated_at: new Date().toISOString() })
+    .eq("state_code", stateCode);
+  return error ? error.message : null;
+}
+
+/** State codes whose letter is switched on. */
+export async function listStateLetterStates(supabase: SupabaseClient): Promise<Set<string>> {
+  return new Set((await listExceptionAgencies(supabase)).filter((a) => a.sendStateLetter).map((a) => a.stateCode));
+}
+
+/** Every letter for one manifest, newest first, counted by the test-mode rule (for the memo's timeline). */
+export async function listSentForManifest(supabase: SupabaseClient, userId: string, mtn: string): Promise<SentExceptionReport[]> {
+  const settings = await getExceptionSettings(supabase);
+  const { data } = await supabase
+    .from("exception_reports")
+    .select("epa_mtn, sent_at, recipients, test_mode")
+    .eq("user_id", userId)
+    .eq("epa_mtn", mtn)
+    .order("sent_at", { ascending: false })
+    .limit(50);
+  return countsAsSent(data ?? [], settings.testMode).map((r) => ({
+    epaMtn: r.epa_mtn,
+    sentAt: r.sent_at,
+    recipients: r.recipients,
+    testMode: !!r.test_mode,
+  }));
+}
+
+export async function getLatestStepsTaken(supabase: SupabaseClient, userId: string, mtn: string): Promise<string> {
+  const { data } = await supabase
+    .from("exception_reports")
+    .select("steps_taken")
+    .eq("user_id", userId)
+    .eq("epa_mtn", mtn)
+    .order("sent_at", { ascending: false })
+    .limit(1);
+  return data?.[0]?.steps_taken ?? "";
 }

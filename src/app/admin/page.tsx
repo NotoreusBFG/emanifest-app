@@ -7,12 +7,19 @@ import { listPendingAccounts } from "@/services/profileRepository";
 import { approveAccountAction } from "@/app/actions/accountApprovalActions";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { getExceptionSettings, listExceptionAgencies, listExceptionContacts } from "@/services/exceptionReportRepository";
+import {
+  getAutoFacilityEmails,
+  getExceptionSettings,
+  listExceptionAgencies,
+  listExceptionContacts,
+} from "@/services/exceptionReportRepository";
 import {
   deleteExceptionContactAction,
+  saveAutoFacilityEmailsAction,
   saveExceptionAgencyAction,
   saveExceptionContactAction,
   saveExceptionSettingsAction,
+  saveStateLetterAction,
 } from "@/app/actions/exceptionAgencyActions";
 
 const FLAG_LABELS: Record<string, { label: string; description: string }> = {
@@ -43,6 +50,7 @@ export default async function AdminPage() {
   const agencies = await listExceptionAgencies(supabase);
   const exceptionSettings = await getExceptionSettings(supabase);
   const exceptionContacts = await listExceptionContacts(supabase);
+  const autoFacilityEmails = await getAutoFacilityEmails(supabase);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-10">
@@ -122,6 +130,21 @@ export default async function AdminPage() {
             </div>
           </form>
         </Card>
+        <Card className="mt-3 flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-brand-navy">Automatic facility emails (day 35 and day 45)</p>
+            <p className="mt-1 text-sm text-gray-600">
+              Currently <strong>{autoFacilityEmails ? "ON" : "OFF"}</strong>. When on, the daily job emails the designated
+              facility. Test mode above applies to these emails too.
+            </p>
+          </div>
+          <form action={saveAutoFacilityEmailsAction}>
+            <input type="hidden" name="enabled" value={(!autoFacilityEmails).toString()} />
+            <button type="submit" className="rounded-full border-2 border-brand-blue px-4 py-1.5 text-sm font-semibold text-brand-blue hover:bg-brand-tint">
+              {autoFacilityEmails ? "Turn off" : "Turn on"}
+            </button>
+          </form>
+        </Card>
         <Card className="mt-3 p-4">
           <p className="text-sm font-semibold text-brand-navy">Before going live (docs/go-live-checklist.md)</p>
           <ul className="mt-1 list-disc pl-5 text-sm text-gray-700">
@@ -184,7 +207,7 @@ export default async function AdminPage() {
           with no address makes the sender type one. Leave the email blank to clear it.
         </p>
         <div className="mt-4 flex flex-col gap-3">
-          {[...agencies, { stateCode: "", agencyName: "", email: null }].map((a) => (
+          {[...agencies, { stateCode: "", agencyName: "", email: null, sendStateLetter: false }].map((a) => (
             <Card key={a.stateCode || "new"} className="p-4">
               <form action={saveExceptionAgencyAction} className="grid gap-2 sm:grid-cols-[4rem_1fr_1fr_auto] sm:items-end">
                 <label className="text-xs text-gray-600">
@@ -206,6 +229,18 @@ export default async function AdminPage() {
                   {a.stateCode ? "Save" : "Add state"}
                 </button>
               </form>
+              {a.stateCode && (
+                <form action={saveStateLetterAction} className="mt-3 flex flex-wrap items-center gap-3 border-t border-gray-100 pt-3">
+                  <input type="hidden" name="stateCode" value={a.stateCode} />
+                  <input type="hidden" name="enabled" value={(!a.sendStateLetter).toString()} />
+                  <span className="text-sm text-gray-700">
+                    Send state agency letter: <strong>{a.sendStateLetter ? "ON" : "OFF"}</strong>
+                  </span>
+                  <button type="submit" className="text-sm font-semibold text-brand-blue underline">
+                    {a.sendStateLetter ? "Turn off" : "Turn on"}
+                  </button>
+                </form>
+              )}
             </Card>
           ))}
         </div>

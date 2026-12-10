@@ -17,7 +17,7 @@ export default async function ExceptionReportPage({
       <Link href="/dashboard" className="text-sm text-brand-blue underline">
         &larr; Back to dashboard
       </Link>
-      <h1 className="mt-3 text-2xl font-bold text-brand-navy">Send exception report</h1>
+      <h1 className="mt-3 text-2xl font-bold text-brand-navy">Email a letter to the state agency</h1>
       {!mtn ? (
         <Card className="mt-4 p-5">
           <p className="text-sm text-gray-700">No manifest was chosen. Open this from a manifest that shows &quot;Exception Report due&quot;.</p>
@@ -38,5 +38,16 @@ async function Body({ mtn, resend }: { mtn: string; resend: boolean }) {
       </Card>
     );
   }
-  return <ExceptionReportForm draft={result.draft} resendRequested={resend} />;
+  return (
+    <>
+      {result.draft.access === "admin-test" && (
+        <Card className="mt-4 border-l-4 border-gray-500 p-4">
+          <p className="text-sm font-semibold text-gray-700">
+            Off for this state. Only an admin sees this, and only while test mode is on.
+          </p>
+        </Card>
+      )}
+      <ExceptionReportForm draft={result.draft} resendRequested={resend} />
+    </>
+  );
 }

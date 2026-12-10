@@ -1,65 +1,60 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { getExceptionReportSentAction } from "@/app/actions/exceptionReportActions";
-import { getExceptionReportAlert } from "@/lib/exceptionReportTiming";
+import { useCallback, useEffect, useState } from "react";
+import { getExceptionPanelAction, type ExceptionPanel } from "@/app/actions/followupActions";
+import { exceptionClockDays, getExceptionReportAlert } from "@/lib/exceptionReportTiming";
+import { manualStageFor } from "@/lib/exceptionReport/followup";
 import { getManifestSignDates } from "@/lib/exceptionReport/letter";
 import type { Manifest } from "@/lib/rcrainfo/types";
+import { FacilityFollowup } from "./FacilityFollowup";
 
 /**
- * "Send exception report" on the manifest page. Shown only in the red "Exception Report due"
- * stage; once a letter has gone out it shows the sent date with a small resend link instead.
+ * Exception follow-up on the manifest page: facility emails from day 35, and in the red "Exception Report
+ * due" stage the memo, plus the state agency letter where that state has it switched on.
  */
 export function ExceptionReportAction({ manifest }: { manifest: Manifest }) {
   const mtn = manifest.manifestTrackingNumber;
+  const stateCode = manifest.generator.siteAddress?.state?.code ?? null;
   const dates = getManifestSignDates(manifest);
-  const alert = getExceptionReportAlert(dates.generatorSignedAt, dates.transporterSignedAt, dates.facilitySignedAt, manifest.status);
+  const days = exceptionClockDays(dates, manifest.status);
+  const alert = getExceptionReportAlert(dates, manifest.status);
   const due = alert?.stage === "file";
+  const canEmail = days !== null && manualStageFor(days) !== null;
 
-  const [sent, setSent] = useState<{ sentAt: string } | null | undefined>(undefined);
-  useEffect(() => {
-    if (!due) return;
-    let cancelled = false;
-    getExceptionReportSentAction(mtn).then((s) => {
-      if (!cancelled) setSent(s);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [due, mtn]);
+  const [loaded, setLoaded] = useState<{ mtn: string; panel: ExceptionPanel | null } | null>(null);
+  const load = useCallback(() => {
+    getExceptionPanelAction(mtn, stateCode).then((panel) => setLoaded({ mtn, panel }));
+  }, [mtn, stateCode]);
+  useEffect(() => load(), [load]);
 
-  if (!due || sent === undefined) return null;
+  // The panel belongs to one manifest; never show it beside another while the next one loads.
+  const panel = loaded?.mtn === mtn ? loaded.panel : null;
+  if (!panel) return null;
+  const followup = <FacilityFollowup key={mtn} mtn={mtn} history={panel.history} canSend={canEmail && panel.owned} onSent={load} />;
+  if (!due) return <p style={{ margin: "8px 0" }}>{followup}</p>;
 
-  const href = `/manifests/exception-report?mtn=${encodeURIComponent(mtn)}`;
-  if (sent) {
-    return (
-      <p style={{ margin: "8px 0", fontSize: "14px", color: "#2e7d32" }}>
-        ✔ Exception report sent {new Date(sent.sentAt).toLocaleDateString()}{" "}
-        <Link href={`${href}&resend=1`} style={{ color: "#6b7280", fontSize: "12px", textDecoration: "underline" }}>
-          Resend
-        </Link>
-      </p>
-    );
-  }
+  const letterHref = `/manifests/exception-report?mtn=${encodeURIComponent(mtn)}`;
   return (
-    <p style={{ margin: "8px 0" }}>
-      <Link
-        href={href}
-        style={{
-          display: "inline-block",
-          background: "#c0392b",
-          color: "white",
-          borderRadius: "4px",
-          padding: "6px 12px",
-          fontSize: "13px",
-          fontWeight: 600,
-          textDecoration: "none",
-        }}
-      >
-        Send exception report
-      </Link>{" "}
+    <div style={{ margin: "8px 0" }} className="flex flex-wrap items-center gap-3">
       <span style={{ fontSize: "12px", color: "#c0392b" }}>{alert!.label}</span>
-    </p>
+      <Link
+        href={`/manifests/exception-memo?mtn=${encodeURIComponent(mtn)}`}
+        className="rounded px-3 py-1.5 text-xs font-semibold text-white"
+        style={{ background: "#c0392b" }}
+      >
+        Print exception memo
+      </Link>
+      {panel.letterSentAt && (
+        <span style={{ fontSize: "12px", color: "#2e7d32" }}>✔ Exception report sent {new Date(panel.letterSentAt).toLocaleDateString()}</span>
+      )}
+      {panel.letterAccess !== "off" && (
+        <Link href={panel.letterSentAt ? `${letterHref}&resend=1` : letterHref} className="text-xs font-semibold text-brand-blue underline">
+          {panel.letterSentAt ? "Resend letter" : "Email a letter to the state agency"}
+          {panel.letterAccess === "admin-test" ? " (Off for this state)" : ""}
+        </Link>
+      )}
+      {followup}
+    </div>
   );
 }

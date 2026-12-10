@@ -6,6 +6,7 @@ import { getRcrainfoClientForAction } from "@/services/manifestService";
 import { formatRcrainfoError } from "@/lib/rcrainfo/formatError";
 import { getRcrainfoSignInUrl } from "@/lib/rcrainfo/environment";
 import { getExceptionReportAlert } from "@/lib/exceptionReportTiming";
+import { isAdminEmail } from "@/lib/admin";
 import { sendEmailWithOptions, EmailNotConfiguredError } from "@/lib/email/resendClient";
 import {
   buildExceptionLetter,
@@ -15,7 +16,7 @@ import {
   type ExceptionLetterData,
 } from "@/lib/exceptionReport/letter";
 import { buildManifestCopyPdf } from "@/lib/exceptionReport/pdf";
-import { resolveDelivery } from "@/lib/exceptionReport/recipients";
+import { letterAccess, resolveDelivery, type LetterAccess } from "@/lib/exceptionReport/recipients";
 import {
   getContactEmails,
   getExceptionAgency,
@@ -26,7 +27,11 @@ import {
 } from "@/services/exceptionReportRepository";
 import type { Manifest } from "@/lib/rcrainfo/types";
 
+const LETTER_OFF = "The state agency letter is off for this state. Print the exception memo and file the report in e-Manifest.";
+
 export type ExceptionReportDraft = {
+  /** "admin-test": off for this state, visible to an admin only while test mode is on. */
+  access: Exclude<LetterAccess, "off">;
   data: ExceptionLetterData;
   userEmail: string;
   agencyName: string | null;
@@ -77,12 +82,7 @@ async function loadDueManifest(mtn: string): Promise<DueManifest> {
   }
 
   const dates = getManifestSignDates(manifest);
-  const alert = getExceptionReportAlert(
-    dates.generatorSignedAt,
-    dates.transporterSignedAt,
-    dates.facilitySignedAt,
-    manifest.status
-  );
+  const alert = getExceptionReportAlert(dates, manifest.status);
   if (!alert || alert.stage !== "file") {
     return { ok: false, error: "This manifest isn't at the Exception Report due stage, so there is nothing to send." };
   }
@@ -98,11 +98,14 @@ export async function prepareExceptionReportAction(mtn: string): Promise<Prepare
   const agency = data.generatorState ? await getExceptionAgency(supabase, data.generatorState) : null;
   const previouslySent = await getLatestSent(supabase, user.id, data.mtn);
   const settings = await getExceptionSettings(supabase);
+  const access = letterAccess(agency?.sendStateLetter ?? false, isAdminEmail(user.email), settings.testMode);
+  if (access === "off") return { success: false, error: LETTER_OFF };
   const stored = await getContactEmails(supabase, [data.facility.epaSiteId, ...data.transporters.map((t) => t.epaSiteId)]);
 
   return {
     success: true,
     draft: {
+      access,
       data,
       userEmail: user.email,
       agencyName: agency?.agencyName ?? null,
@@ -165,6 +168,10 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
 
   const agency = data.generatorState ? await getExceptionAgency(supabase, data.generatorState) : null;
   const settings = await getExceptionSettings(supabase);
+  // Enforced here, not just hidden in the screens: this action is a public endpoint.
+  if (letterAccess(agency?.sendStateLetter ?? false, isAdminEmail(user.email), settings.testMode) === "off") {
+    return { success: false, error: LETTER_OFF };
+  }
 
   // Only transporters actually on this manifest can receive anything; the browser's list is matched by EPA ID.
   const typed = new Map((Array.isArray(input.transporterEmails) ? input.transporterEmails : []).map((t) => [String(t.epaSiteId), String(t.email ?? "")]));
@@ -235,15 +242,4 @@ export async function sendExceptionReportAction(input: SendExceptionReportInput)
     };
   }
   return { success: true, sentAt, testMode: delivery.testMode, deliveredTo: delivery.to };
-}
-
-/** Small read for the manifest page: has a letter already gone out for this manifest? */
-export async function getExceptionReportSentAction(mtn: string): Promise<{ sentAt: string } | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-  const sent = await getLatestSent(supabase, user.id, mtn.trim());
-  return sent ? { sentAt: sent.sentAt } : null;
 }

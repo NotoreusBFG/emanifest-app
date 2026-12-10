@@ -9,11 +9,12 @@
  *   - day 60: large AND small quantity generators must file an Exception Report.
  *     Since 12/1/2025 it is filed electronically in e-Manifest (Certifier role).
  *
+ * Clock start: the initial transporter's (order 1) signature date. Only when we
+ * don't have it, the generator's signature date, which is the same day or
+ * earlier, so alerts can fire a little early but never late. A shipment counts
+ * as having left only when a transporter has signed or EPA's status says so.
+ *
  * Limits of this derivation (surfaced in the UI wording):
- *   - We only have the local mirror's signature timestamps. The clock start used
- *     is the generator signature (the earliest date we hold); the real start is
- *     the initial transporter's acceptance, which is the same day or later, so
- *     alerts can fire a little early but never late.
  *   - We do not know the generator's size. Very small quantity generators and
  *     PCB-only generators are not required to file. Wording says "if you are a
  *     small or large quantity generator".
@@ -33,25 +34,42 @@ export const EXCEPTION_SEARCH_DAYS = 45;
 export const EXCEPTION_FILE_DAYS = 60;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+export interface ShipmentDates {
+  generatorSignedAt?: string | null;
+  /** Signature of the initial transporter (order 1). */
+  firstTransporterSignedAt?: string | null;
+  /** Set only once ALL transporters have signed. */
+  transporterSignedAt?: string | null;
+  facilitySignedAt?: string | null;
+}
+
+/** Statuses on which nothing is outstanding. */
+export const CLOSED_STATUSES = ["Signed", "Corrected", "Deleted"];
+/** Statuses that show the waste really left the site. */
+export const SHIPPED_STATUSES = ["InTransit", "ReadyForSignature"];
+
+export function daysSince(iso: string | null | undefined, now: number = Date.now()): number | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime();
+  return Number.isNaN(ms) ? null : Math.floor((now - ms) / MS_PER_DAY);
+}
+
+/** Days on the exception-report clock, or null when nothing is outstanding or the waste has not left. */
+export function exceptionClockDays(d: ShipmentDates, status: string | null | undefined, now: number = Date.now()): number | null {
+  if (d.facilitySignedAt) return null;
+  if (status && CLOSED_STATUSES.includes(status)) return null;
+  const left = !!d.firstTransporterSignedAt || !!d.transporterSignedAt || (!!status && SHIPPED_STATUSES.includes(status));
+  if (!left) return null;
+  return daysSince(d.firstTransporterSignedAt ?? d.generatorSignedAt, now);
+}
+
 export function getExceptionReportAlert(
-  generatorSignedAt: string | null | undefined,
-  transporterSignedAt: string | null | undefined,
-  facilitySignedAt: string | null | undefined,
+  dates: ShipmentDates,
   epaStatus: string | null | undefined,
   now: number = Date.now()
 ): ExceptionReportAlert | null {
-  if (facilitySignedAt) return null;
-  if (epaStatus === "Deleted" || epaStatus === "Signed" || epaStatus === "Corrected") return null;
-  const start = generatorSignedAt ?? transporterSignedAt;
-  if (!start) return null;
-  // Waste has not left the site until a transporter has signed; with no
-  // transporter signature the clock has not started in any meaningful way.
-  if (!transporterSignedAt) return null;
-
-  const startMs = new Date(start).getTime();
-  if (Number.isNaN(startMs)) return null;
-  const daysElapsed = Math.floor((now - startMs) / MS_PER_DAY);
-  if (daysElapsed < EXCEPTION_SEARCH_DAYS) return null;
+  const daysElapsed = exceptionClockDays(dates, epaStatus, now);
+  if (daysElapsed === null || daysElapsed < EXCEPTION_SEARCH_DAYS) return null;
 
   const daysToFile = EXCEPTION_FILE_DAYS - daysElapsed;
   if (daysElapsed >= EXCEPTION_FILE_DAYS) {

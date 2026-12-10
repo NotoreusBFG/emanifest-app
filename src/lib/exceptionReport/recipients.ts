@@ -53,6 +53,29 @@ function uniq(list: string[]): string[] {
   return out;
 }
 
+/** The one test-mode rule, shared by the agency letter and the facility emails. */
+function testDelivery(settings: ExceptionSettings, userEmail: string, intendedLines: string[]): Delivery {
+  const testAddress = settings.testAddress?.trim() ?? "";
+  if (!testAddress || !isValidEmail(testAddress)) {
+    return { ok: false, error: "Exception report test mode is on but no valid test address is saved. An admin sets it on the Admin page. Nothing was sent." };
+  }
+  return {
+    ok: true,
+    testMode: true,
+    to: [testAddress],
+    cc: uniq([userEmail]).filter((a) => lower(a) !== lower(testAddress)),
+    subjectPrefix: "[TEST] ",
+    banner: [
+      "*** TEST MODE: this email was sent only to the test address. ***",
+      "If test mode were off it would have gone to:",
+      ...intendedLines,
+      "-----------------------------------------------------------------",
+      "",
+      "",
+    ].join("\n"),
+  };
+}
+
 export function resolveDelivery(settings: ExceptionSettings, intended: IntendedRecipients, userEmail: string): Delivery {
   const agency = intended.agency.trim();
   const facility = intended.copyFacility ? intended.facility.trim() : "";
@@ -67,11 +90,7 @@ export function resolveDelivery(settings: ExceptionSettings, intended: IntendedR
   }
 
   if (settings.testMode) {
-    const testAddress = settings.testAddress?.trim() ?? "";
-    if (!testAddress || !isValidEmail(testAddress)) {
-      return { ok: false, error: "Exception report test mode is on but no valid test address is saved. An admin sets it on the Admin page. Nothing was sent." };
-    }
-    const intendedLines = [
+    return testDelivery(settings, userEmail, [
       `  To (state agency): ${agency || "(none)"}`,
       `  Copy disposal facility: ${intended.copyFacility ? facility || "(ticked, but no address)" : "not ticked"}`,
       `  Copy transporter: ${
@@ -81,22 +100,7 @@ export function resolveDelivery(settings: ExceptionSettings, intended: IntendedR
             : "(ticked, but no address)"
           : "not ticked"
       }`,
-    ];
-    return {
-      ok: true,
-      testMode: true,
-      to: [testAddress],
-      cc: uniq([userEmail]).filter((a) => lower(a) !== lower(testAddress)),
-      subjectPrefix: "[TEST] ",
-      banner: [
-        "*** TEST MODE: this email was sent only to the test address. ***",
-        "If test mode were off it would have gone to:",
-        ...intendedLines,
-        "-----------------------------------------------------------------",
-        "",
-        "",
-      ].join("\n"),
-    };
+    ]);
   }
 
   if (!agency) return { ok: false, error: "Enter a valid email address for the state agency." };
@@ -113,6 +117,43 @@ export function resolveDelivery(settings: ExceptionSettings, intended: IntendedR
     subjectPrefix: "",
     banner: "",
   };
+}
+
+/**
+ * Day-35 / day-45 email: To the designated facility, every transporter with a usable address CC'd (one
+ * without is simply not copied). The user is not CC'd outside test mode; replies go to them.
+ */
+export function resolveFacilityDelivery(
+  settings: ExceptionSettings,
+  intended: { facility: string; transporters: { name: string; email: string }[] },
+  userEmail: string
+): Delivery {
+  const facility = intended.facility.trim();
+  if (!isValidEmail(facility)) return { ok: false, error: "No facility email on file." };
+  const transporters = intended.transporters
+    .map((t) => ({ name: t.name, email: t.email.trim() }))
+    .filter((t) => isValidEmail(t.email));
+  if (settings.testMode) {
+    return testDelivery(settings, userEmail, [
+      `  To (designated facility): ${facility}`,
+      `  Copy transporters: ${transporters.length ? transporters.map((t) => `${t.name} <${t.email}>`).join(", ") : "(none with an address)"}`,
+    ]);
+  }
+  return {
+    ok: true,
+    testMode: false,
+    to: [facility],
+    cc: uniq(transporters.map((t) => t.email)).filter((a) => lower(a) !== lower(facility)),
+    subjectPrefix: "",
+    banner: "",
+  };
+}
+
+/** Who may use the state agency letter: everyone where the state has it on; otherwise only an admin, in test mode. */
+export type LetterAccess = "on" | "admin-test" | "off";
+export function letterAccess(stateSendsLetter: boolean, isAdmin: boolean, testMode: boolean): LetterAccess {
+  if (stateSendsLetter) return "on";
+  return isAdmin && testMode ? "admin-test" : "off";
 }
 
 /**

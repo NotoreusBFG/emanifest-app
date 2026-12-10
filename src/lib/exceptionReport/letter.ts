@@ -66,6 +66,14 @@ function toParty(h: Handler): LetterParty {
   };
 }
 
+/** When the initial transporter (order 1, else the lowest order listed) signed; null if it hasn't. */
+export function firstTransporterSignedAt(transporters: Handler[] | undefined): string | null {
+  const first = [...(transporters ?? [])].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))[0];
+  if (!first) return null;
+  const status = getHandlerSignatureStatus(first);
+  return status.signed ? status.signatureDate ?? null : null;
+}
+
 /** Signature timestamps in the shape the exception-report timing rule expects. Transporter = latest, only once ALL have signed. */
 export function getManifestSignDates(manifest: Pick<Manifest, "generator" | "transporters" | "designatedFacility">) {
   const gen = getHandlerSignatureStatus(manifest.generator);
@@ -81,6 +89,7 @@ export function getManifestSignDates(manifest: Pick<Manifest, "generator" | "tra
   }
   return {
     generatorSignedAt: gen.signed ? gen.signatureDate ?? null : null,
+    firstTransporterSignedAt: firstTransporterSignedAt(transporters),
     transporterSignedAt,
     facilitySignedAt: fac.signed ? fac.signatureDate ?? null : null,
   };

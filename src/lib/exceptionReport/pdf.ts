@@ -7,7 +7,7 @@ import type { ExceptionLetterData } from "./letter";
  * NOT EPA's printed manifest form, and says so on the first page.
  */
 
-type Row = { text: string; bold?: boolean; size?: number; gap?: number };
+export type Row = { text: string; bold?: boolean; size?: number; gap?: number; pageBreak?: boolean };
 
 const PAGE_W = 612;
 const PAGE_H = 792;
@@ -63,6 +63,7 @@ export function renderRows(rows: Row[]): Buffer {
     y = PAGE_H - MARGIN;
   };
   for (const row of rows) {
+    if (row.pageBreak && ops.length) flush();
     const size = row.size ?? 10;
     y -= row.gap ?? 0;
     for (const line of wrap(row.text, size, !!row.bold)) {
@@ -103,6 +104,11 @@ export function renderRows(rows: Row[]): Buffer {
 }
 
 export function buildManifestCopyPdf(d: ExceptionLetterData, generatedAt: Date = new Date()): Buffer {
+  return renderRows(manifestCopyRows(d, generatedAt));
+}
+
+/** The manifest copy as rows, so the exception memo can append it. */
+export function manifestCopyRows(d: ExceptionLetterData, generatedAt: Date = new Date()): Row[] {
   const fmt = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 10) : "not signed");
   const rows: Row[] = [
     { text: `Manifest copy: ${d.mtn}`, bold: true, size: 16 },
@@ -144,5 +150,5 @@ export function buildManifestCopyPdf(d: ExceptionLetterData, generatedAt: Date =
     if (w.dot && w.dot !== w.description) rows.push({ text: `DOT description: ${w.dot}` });
     if (w.wasteCodes) rows.push({ text: `Waste codes: ${w.wasteCodes}` });
   }
-  return renderRows(rows);
+  return rows;
 }

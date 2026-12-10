@@ -319,6 +319,19 @@ export class RcrainfoClient {
   }
 
   /**
+   * POST /links/emanifest — EPA's UI Link service: a URL to the manifest's page in the RCRAInfo web
+   * application (USEPA/e-manifest docs/Services/Manifest/ui-link.md). Returns null unless the answer is
+   * an https epa.gov address.
+   */
+  async getManifestViewLink(epaSiteId: string, manifestTrackingNumber: string): Promise<string | null> {
+    const body = await this.request<unknown>(`/links/emanifest`, {
+      method: "POST",
+      body: JSON.stringify({ page: "View", epaSiteId, manifestTrackingNumber }),
+    });
+    return epaLinkFrom(body);
+  }
+
+  /**
    * GET /emanifest/manifest-tracking-numbers/{siteId}
    *
    * Confirmed live against Swagger (preprod) this session. Returns a flat
@@ -494,6 +507,21 @@ export class RcrainfoClient {
 
     return (await res.json()) as QuickerSignResult;
   }
+}
+
+/** The documented example answers with a bare URL string; accept a one-field object too. */
+export function epaLinkFrom(body: unknown): string | null {
+  const values = typeof body === "string" ? [body] : body && typeof body === "object" ? Object.values(body) : [];
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    try {
+      const url = new URL(value);
+      if (url.protocol === "https:" && url.hostname.endsWith(".epa.gov")) return url.href;
+    } catch {
+      // not a URL
+    }
+  }
+  return null;
 }
 
 async function safeJson(res: Response): Promise<unknown> {

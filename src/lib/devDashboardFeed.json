@@ -13,5 +13,32 @@
     "strengths": {
       "customer": "The Haz Waste University transporter article notes the proposed 14-day limit and that the 10-day limit still applies."
     }
+  },
+  {
+    "id": "cd5e0b9ddde4",
+    "date": "2026-12-14",
+    "source": "weekly watch",
+    "kind": "other",
+    "title": "EPA to deprecate GET manifest-tracking-numbers/{SITE ID}",
+    "detail": "EPA's Dec 4 email says the service duplicates the Search API and is little used. No retirement date was given.",
+    "url": "https://www.epa.gov/e-manifest/monthly-user-calls-hazardous-waste-electronic-manifest-e-manifest"
+  },
+  {
+    "id": "556ca21b191f",
+    "date": "2026-12-14",
+    "source": "weekly watch",
+    "kind": "other",
+    "title": "Management Method Code H141 removed January 1, 2027",
+    "detail": "EPA's Dec 8 email says H141 can no longer be used in e-Manifest after that date; the S codes replace it.",
+    "url": "https://rcrainfo.epa.gov/rcrainfo-help/application/publicHelp/index.htm#t=NationallyDefinedValues%2FBiennialReportModule%2FNDV-BiennialReportManagementMethod.htm"
+  },
+  {
+    "id": "cd5e0b9ddde4",
+    "date": "2026-12-14",
+    "source": "weekly watch",
+    "kind": "meeting",
+    "title": "e-Manifest Monthly User Call, Dec 22, 2026, 2:00 PM ET",
+    "detail": "Listed on EPA's Monthly User Calls page and announced by email on Dec 4. Join by Microsoft Teams.",
+    "url": "https://www.epa.gov/e-manifest/monthly-user-calls-hazardous-waste-electronic-manifest-e-manifest"
   }
 ]
